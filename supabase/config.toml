@@ -1,0 +1,64 @@
+project_id = "ojckjvgueleyfhsqkydu"
+
+[functions.website-integration]
+verify_jwt = false
+
+[functions.order-webhook]
+verify_jwt = false
+
+[functions.inbound-sync]
+verify_jwt = false
+
+[functions.send-receipt-email]
+verify_jwt = true
+
+[functions.send-service-invoice-email]
+verify_jwt = true
+
+[functions.request-delete-organization]
+verify_jwt = false
+
+[functions.send-debt-reminder]
+verify_jwt = true
+
+[functions.send-eod-report]
+verify_jwt = true
+
+[functions.send-scheduled-report]
+verify_jwt = false
+
+[functions.send-team-invite]
+verify_jwt = true
+
+[functions.send-receipt-whatsapp]
+verify_jwt = true
+
+[functions.accept-team-invite]
+verify_jwt = false
+
+[functions.payment-reconciliation]
+verify_jwt = true
+
+[functions.financial-reconciliation]
+verify_jwt = true
+
+[functions.payment-webhook]
+verify_jwt = false
+
+[functions.wallet]
+verify_jwt = true
+
+[functions.wallet-payment-return]
+verify_jwt = false
+
+[functions.wallet-webhook]
+verify_jwt = false
+
+[functions.subscription]
+verify_jwt = true
+
+[functions.subscription-payment-return]
+verify_jwt = false
+
+[functions.storefront]
+verify_jwt = false

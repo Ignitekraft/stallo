@@ -1,0 +1,74 @@
+{
+  "expo": {
+    "name": "Stallo",
+    "slug": "stallo-mobile",
+    "scheme": "stallo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/stallo-app-icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./assets/stallo-splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#050914",
+      "dark": {
+        "image": "./assets/stallo-splash.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#050914"
+      }
+    },
+    "ios": {
+      "supportsTablet": false,
+      "userInterfaceStyle": "automatic",
+      "bundleIdentifier": "com.stallo.mobile"
+    },
+    "android": {
+      "package": "com.stallo.mobile",
+      "userInterfaceStyle": "automatic",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/stallo-android-foreground.png",
+        "monochromeImage": "./assets/stallo-android-monochrome.png",
+        "backgroundColor": "#00FEE0"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "./plugins/withStalloTheme",
+      "./plugins/withStableXcodeModules",
+      "expo-router",
+      "expo-system-ui",
+      "expo-secure-store",
+      "expo-font",
+      "expo-document-picker",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Stallo to scan barcodes."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Stallo to access your photos to add product images.",
+          "cameraPermission": false
+        }
+      ],
+      "expo-notifications",
+      "expo-web-browser"
+    ],
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "80a737e6-0389-4562-8709-5ac94c8338e4"
+      }
+    },
+    "owner": "ignitekraft-limited"
+  }
+}

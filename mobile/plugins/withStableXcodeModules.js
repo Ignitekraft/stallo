@@ -1,8 +1,9 @@
 const { withPodfile, withXcodeProject } = require('@expo/config-plugins');
 
-const moduleSettings = {
+const xcodeBuildSettings = {
   CLANG_ENABLE_EXPLICIT_MODULES: 'NO',
   SWIFT_ENABLE_EXPLICIT_MODULES: 'NO',
+  ENABLE_USER_SCRIPT_SANDBOXING: 'NO',
 };
 
 module.exports = function withStableXcodeModules(config) {
@@ -14,7 +15,7 @@ module.exports = function withStableXcodeModules(config) {
         continue;
       }
 
-      Object.assign(buildConfiguration.buildSettings, moduleSettings);
+      Object.assign(buildConfiguration.buildSettings, xcodeBuildSettings);
     }
 
     return modConfig;
@@ -23,7 +24,7 @@ module.exports = function withStableXcodeModules(config) {
   return withPodfile(config, (modConfig) => {
     const contents = modConfig.modResults.contents;
     const moduleSettingsMarker = "build_settings['CLANG_ENABLE_EXPLICIT_MODULES']";
-    const constantsScriptFixMarker = 'build_phase.shell_script = build_phase.shell_script.gsub';
+    const constantsScriptFixMarker = 'PROJECT_ROOT="${PODS_ROOT}/../.."';
     if (contents.includes(moduleSettingsMarker) && contents.includes(constantsScriptFixMarker)) {
       return modConfig;
     }
@@ -51,10 +52,7 @@ module.exports = function withStableXcodeModules(config) {
       target.shell_script_build_phases.each do |build_phase|
         next unless build_phase.name == '[CP-User] Generate app.config for prebuilt Constants.manifest'
 
-        build_phase.shell_script = build_phase.shell_script.gsub(
-          'bash -l -c "$PODS_TARGET_SRCROOT/../scripts/get-app-config-ios.sh"',
-          'bash -l -c "\\"$PODS_TARGET_SRCROOT/../scripts/get-app-config-ios.sh\\""',
-        )
+        build_phase.shell_script = 'mkdir -p "\${CONFIGURATION_BUILD_DIR}/EXConstants.bundle" && PROJECT_DIR=Pods PROJECT_ROOT="\${PODS_ROOT}/../.." "$PODS_TARGET_SRCROOT/../scripts/get-app-config-ios.sh"'
       end
     end
 `;

@@ -5,9 +5,9 @@ import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace } from './workspace';
@@ -119,6 +119,7 @@ function autoMapping(headers: string[]): Mapping {
 }
 
 export default function ImporterScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [brand, setBrand] = useState('');
@@ -401,7 +402,7 @@ export default function ImporterScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/products')} style={styles.back}><Ionicons name="chevron-back" size={20} color={colors.text} /><Text style={styles.backText}>Back</Text></Pressable>
+        <AppBackButton accessibilityLabel="Go back from importer" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/products')} style={styles.back} iconSize={20} label="Back" labelStyle={styles.backText} />
         <Text style={styles.title}>Smart importer</Text>
         <Text style={styles.subtitle}>Upload a product CSV, map columns, validate duplicates, and import stock safely.</Text>
         <View style={styles.steps}>
@@ -412,7 +413,7 @@ export default function ImporterScreen() {
         {loadingWorkspace ? <Text style={styles.muted}>Loading workspace…</Text> : !canCreate ? <View style={styles.notice}><Text style={styles.noticeText}>You need product creation access to import products.</Text></View> : null}
         {!headers.length ? <>
           <View style={styles.uploadCard}>
-            <View style={styles.uploadIcon}><Ionicons name="document-text" size={26} color={colors.primaryForeground} /></View>
+            <View style={[styles.uploadIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="document-text" size={26} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
             <Text style={styles.uploadTitle}>Choose a CSV file</Text>
             <Text style={styles.muted}>First row must contain column headers. Maximum size: 10 MB.</Text>
             <Pressable disabled={busy || loadingWorkspace || !canCreate} onPress={() => void selectFile()} style={[styles.primaryButton, (busy || loadingWorkspace || !canCreate) && styles.disabled]}><Text style={styles.primaryText}>{busy ? 'Reading file…' : 'Select CSV'}</Text></Pressable>
@@ -493,7 +494,7 @@ function ValidationMetric({ label, value, tone }: { label: string; value: number
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, paddingBottom: 38, gap: 12 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, marginBottom: 12, borderRadius: 12, backgroundColor: colors.primarySoft, paddingHorizontal: 10, paddingVertical: 7 },
   backText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   title: { color: colors.text, fontSize: 25, fontWeight: '800' },
   subtitle: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
@@ -528,7 +529,7 @@ const styles = StyleSheet.create({
   mappedValue: { color: colors.primaryForeground, fontSize: 11, marginTop: 3 },
   choices: { gap: 7, paddingVertical: 5 },
   choice: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  choiceSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  choiceSelected: { backgroundColor: colors.primary },
   choiceText: { color: colors.muted, fontSize: 11 },
   choiceTextSelected: { color: colors.onPrimary, fontWeight: '700' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 3 },

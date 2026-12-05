@@ -4,7 +4,7 @@ import { AppIcon as Ionicons } from './AppIcon';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import ViewShot from 'react-native-view-shot';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { AppText as Text } from './Typography';
 import { friendlyErrorMessage } from './errorHandling';
 
@@ -88,12 +88,12 @@ function receiptHtml(receipt: TransactionReceipt) {
       * { box-sizing: border-box; }
       body { margin: 0; padding: 18px; color: #101010; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
       .receipt { overflow: hidden; border: 1px solid #E4E9EF; border-radius: 20px; }
-      .brand { display: flex; align-items: center; gap: 12px; padding: 22px; color: #FFFFFF; background: #00FEE0; border-bottom: 3px solid #00FEE0; }
-      .mark { width: 38px; height: 38px; border: 1px solid #00FEE0; border-radius: 12px; text-align: center; line-height: 38px; color: #062A26; background: #00FEE0; font-size: 19px; font-weight: 700; }
+      .brand { display: flex; align-items: center; gap: 12px; padding: 22px; color: #062A26; background: #00FEE0; border-bottom: 3px solid #062A26; }
+      .mark { width: 38px; height: 38px; border: 1px solid #062A26; border-radius: 12px; text-align: center; line-height: 38px; color: #00FEE0; background: #062A26; font-size: 19px; font-weight: 700; }
       .brand-name { font-size: 19px; font-weight: 700; }
-      .brand-label { margin-top: 3px; color: #FFFFFF; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }
+      .brand-label { margin-top: 3px; color: #062A26; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; }
       .body { padding: 24px; }
-      .status { color: #00FEE0; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+      .status { display: inline-block; color: #00FEE0; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
       .amount { margin: 8px 0 20px; color: #101010; font-size: 32px; font-weight: 700; }
       .row { display: flex; justify-content: space-between; gap: 20px; padding: 11px 0; border-top: 1px solid #E4E9EF; font-size: 12px; }
       .label { color: #758397; }
@@ -115,6 +115,7 @@ function receiptHtml(receipt: TransactionReceipt) {
 }
 
 export function TransactionSuccessModal({ receipt, onClose }: Props) {
+  const iconTileColors = useIconTileColors();
   const receiptView = useRef<ViewShot | null>(null);
   const [sharing, setSharing] = useState<'pdf' | 'image' | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
@@ -209,16 +210,16 @@ export function TransactionSuccessModal({ receipt, onClose }: Props) {
               accessibilityLabel="Close transaction receipt"
               onPress={onClose}
               hitSlop={8}
-              style={styles.close}
+              style={[styles.close, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}
             >
-              <Ionicons name="close" size={21} color={colors.muted} />
+              <Ionicons name="close" size={21} color={iconTileColors.foreground(colors.muted)} />
             </Pressable>
           </View>
           {receipt ? (
             <ViewShot ref={receiptView} options={{ format: 'png', quality: 1 }} style={styles.capture}>
               <View style={styles.receipt}>
                 <View style={styles.receiptBrand}>
-                  <View style={styles.receiptMark}><Ionicons name="wallet" size={21} color={colors.onPrimary} /></View>
+                  <View style={styles.receiptMark}><Ionicons name="wallet" size={21} color={colors.primary} /></View>
                   <View>
                     <Text style={styles.receiptBrandName}>Stallo</Text>
                     <Text style={styles.receiptBrandLabel}>PAYMENT RECEIPT</Text>
@@ -296,11 +297,11 @@ const styles = StyleSheet.create({
   capture: { width: '100%' },
   receipt: { overflow: 'hidden', borderWidth: 1, borderColor: colors.border, borderRadius: 17, backgroundColor: colors.card },
   receiptBrand: { minHeight: 65, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 3, borderBottomColor: colors.primary, backgroundColor: colors.brandSurface, paddingHorizontal: 15 },
-  receiptMark: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: colors.primary },
+  receiptMark: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: colors.brandSurfaceSecondary },
   receiptBrandName: { color: colors.brandText, fontSize: 16, fontWeight: '700' },
   receiptBrandLabel: { color: colors.brandText, fontSize: 8, fontWeight: '700', letterSpacing: 1.2, marginTop: 2 },
   receiptBody: { padding: 15 },
-  receiptStatus: { color: colors.success, fontSize: 9, fontWeight: '700', letterSpacing: 0.8 },
+  receiptStatus: { color: colors.onPrimary, alignSelf: 'flex-start', fontSize: 9, fontWeight: '700', letterSpacing: 0.8 },
   receiptAmount: { color: colors.text, fontSize: 27, fontWeight: '700', marginTop: 5, marginBottom: 9 },
   receiptRow: { minHeight: 30, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   receiptLabel: { color: colors.muted, fontSize: 10 },
@@ -309,9 +310,9 @@ const styles = StyleSheet.create({
   receiptFrom: { color: colors.muted, fontSize: 8, fontWeight: '600', textAlign: 'center', marginTop: 4 },
   shareButtons: { flexDirection: 'row', gap: 8, marginTop: 13 },
   shareButton: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 12, paddingHorizontal: 8 },
-  pdfButton: { backgroundColor: colors.brandSurface },
+  pdfButton: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.brandSurface },
   pdfButtonText: { color: colors.brandText, fontSize: 11, fontWeight: '700' },
-  imageButton: { borderWidth: 1, borderColor: colors.primaryBorder, backgroundColor: colors.primarySoft },
+  imageButton: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.primarySoft },
   imageButtonText: { color: colors.primaryForeground, fontSize: 11, fontWeight: '700' },
   done: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 8, borderRadius: 12, backgroundColor: colors.primarySoft },
   doneText: { color: colors.primaryForeground, fontSize: 12, fontWeight: '700' },

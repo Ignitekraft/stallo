@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
 import { colors } from './theme';
 import { supabase } from './supabase';
@@ -145,6 +145,13 @@ export default function ServiceInvoicesScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <View style={styles.appBar}>
+        <AppBackButton accessibilityLabel="Back to More" onPress={() => router.replace('/(tabs)/more')} style={styles.appBarBack} />
+        <View style={styles.appBarCopy}>
+          <Text numberOfLines={1} style={styles.appBarTitle}>Service invoices</Text>
+          <Text numberOfLines={1} style={styles.appBarSubtitle}>Billing and payment follow-up</Text>
+        </View>
+      </View>
       <FlatList
         data={filtered}
         keyExtractor={(invoice) => invoice.id}
@@ -152,9 +159,6 @@ export default function ServiceInvoicesScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
         ListHeaderComponent={
           <View>
-            <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={20} color={colors.text} /><Text style={styles.backText}>More</Text></Pressable>
-            <Text style={styles.title}>Service invoices</Text>
-            <Text style={styles.subtitle}>Track service billing and collect outstanding payments.</Text>
             <View style={styles.stats}>
               <Stat label="Collected" value={formatMoney(paidTotal)} />
               <Stat label="Open invoice value" value={formatMoney(outstandingTotal)} />
@@ -216,11 +220,12 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  appBar: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.card },
+  appBarBack: { width: 40, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
+  appBarCopy: { flex: 1, minWidth: 0 },
+  appBarTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  appBarSubtitle: { color: colors.muted, fontSize: 11, marginTop: 2 },
   content: { padding: 18, paddingBottom: 36, gap: 12 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
-  backText: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  title: { color: colors.text, fontSize: 26, fontWeight: '800' },
-  subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 4, marginBottom: 16 },
   stats: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   stat: { flex: 1, minHeight: 75, justifyContent: 'center', backgroundColor: colors.card, borderRadius: 14, padding: 10, borderWidth: 1, borderColor: colors.border },
   statLabel: { color: colors.muted, fontSize: 10 },
@@ -228,7 +233,7 @@ const styles = StyleSheet.create({
   search: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, color: colors.text, paddingHorizontal: 13, minHeight: 44 },
   filters: { gap: 8, paddingVertical: 12 },
   filter: { borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 8 },
-  filterSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterSelected: { backgroundColor: colors.primary },
   filterText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   filterTextSelected: { color: colors.onPrimary },
   card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 14, gap: 9 },

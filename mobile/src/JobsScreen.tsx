@@ -2,14 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace } from './workspace';
 import { hasNativePermission } from './access';
 import { friendlyErrorMessage } from './errorHandling';
+import { shareCsv } from './shareCsv';
 
 type JobStatus = 'booked' | 'confirmed' | 'in_progress' | 'completed' | 'invoiced';
 type Job = {
@@ -34,6 +35,7 @@ const statusLabels: Record<JobStatus, string> = {
 };
 
 export default function JobsScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [currency, setCurrency] = useState('₦');
@@ -43,6 +45,7 @@ export default function JobsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [canView, setCanView] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [editing, setEditing] = useState<Job | null>(null);
   const [draft, setDraft] = useState<JobDraft>({ assigned_staff: '', notes: '' });
@@ -59,18 +62,32 @@ export default function JobsScreen() {
         setCanEdit(false);
         return;
       }
-      const allowed = await hasNativePermission(user.id, workspace.organizationId, 'jobs', 'edit');
-      setCanEdit(allowed);
-      const { data, error } = await supabase.from('jobs')
-        .select('id,customer_name,assigned_staff,status,notes,created_at,services(name,price),bookings(status)')
-        .eq('organization_id', workspace.organizationId)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      const rows = (data ?? []).map((job) => ({
-        ...job,
-        services: Array.isArray(job.services) ? job.services[0] ?? null : job.services,
-        bookings: Array.isArray(job.bookings) ? job.bookings[0] ?? null : job.bookings,
-      })) as Job[];
+      const [viewAllowed, editAllowed] = await Promise.all([
+        hasNativePermission(user.id, workspace.organizationId, 'jobs', 'view'),
+        hasNativePermission(user.id, workspace.organizationId, 'jobs', 'edit'),
+      ]);
+      setCanView(viewAllowed);
+      setCanEdit(editAllowed);
+      if (!viewAllowed) {
+        setJobs([]);
+        return;
+      }
+      const rows: Job[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase.from('jobs')
+          .select('id,customer_name,assigned_staff,status,notes,created_at,services(name,price),bookings(status)')
+          .eq('organization_id', workspace.organizationId)
+          .order('created_at', { ascending: false })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        const page = (data ?? []).map((job) => ({
+          ...job,
+          services: Array.isArray(job.services) ? job.services[0] ?? null : job.services,
+          bookings: Array.isArray(job.bookings) ? job.bookings[0] ?? null : job.bookings,
+        })) as Job[];
+        rows.push(...page);
+        if (page.length < 1000) break;
+      }
       setJobs(rows.filter((job) => job.bookings?.status !== 'cancelled'));
     } catch (error) {
       console.error('Could not load jobs:', error);
@@ -111,6 +128,9 @@ export default function JobsScreen() {
       const { error } = await supabase.from('jobs').update(payload).eq('id', job.id).eq('organization_id', organizationId);
       if (error) throw error;
       await load();
+      if (nextStatus === 'invoiced') {
+        Alert.alert('Job closed', 'The booking invoice remains available in Service invoices; this status change does not post or settle it.');
+      }
     } catch (error) {
       console.error('Could not update job status:', error);
       Alert.alert('Could not update job', friendlyErrorMessage(error, 'The job status could not be changed.'));
@@ -147,9 +167,36 @@ export default function JobsScreen() {
   const activeCount = jobs.filter((job) => ['booked', 'confirmed', 'in_progress'].includes(job.status)).length;
   const inProgressCount = jobs.filter((job) => job.status === 'in_progress').length;
   const completedCount = jobs.filter((job) => job.status === 'completed').length;
+  const exportJobs = async () => {
+    try {
+      await shareCsv('stallo-jobs.csv', [
+        ['Customer', 'Service', 'Status', 'Assigned staff', 'Created', 'Notes'],
+        ...filteredJobs.map((job) => [
+          job.customer_name,
+          job.services?.name ?? '',
+          statusLabels[job.status],
+          job.assigned_staff ?? '',
+          job.created_at,
+          job.notes ?? '',
+        ]),
+      ], 'Export jobs');
+    } catch (error) {
+      Alert.alert('Could not export jobs', friendlyErrorMessage(error, 'The job report could not be shared.'));
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
+      <View style={styles.appBar}>
+        <AppBackButton accessibilityLabel="Back to More" onPress={() => router.replace('/(tabs)/more')} style={styles.appBarBack} />
+        <View style={styles.appBarCopy}>
+          <Text numberOfLines={1} style={styles.appBarTitle}>Jobs</Text>
+          <Text numberOfLines={1} style={styles.appBarSubtitle}>Service delivery work queue</Text>
+        </View>
+        {canView && <Pressable accessibilityRole="button" accessibilityLabel="Export filtered jobs" onPress={() => void exportJobs()} style={[styles.appBarAction, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}>
+          <Ionicons name="download-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} />
+        </Pressable>}
+      </View>
       <FlatList
         data={filteredJobs}
         keyExtractor={(job) => job.id}
@@ -157,9 +204,6 @@ export default function JobsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
         ListHeaderComponent={
           <View>
-            <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={20} color={colors.text} /><Text style={styles.backText}>More</Text></Pressable>
-            <Text style={styles.title}>Jobs</Text>
-            <Text style={styles.subtitle}>Manage service delivery from booking through completion and billing.</Text>
             <View style={styles.stats}>
               <Stat label="Active work" value={activeCount} />
               <Stat label="In progress" value={inProgressCount} />
@@ -175,7 +219,7 @@ export default function JobsScreen() {
             </ScrollView>
           </View>
         }
-        ListEmptyComponent={<View style={styles.empty}><Text style={styles.emptyTitle}>{loading ? 'Loading jobs…' : 'Your work queue is clear'}</Text><Text style={styles.muted}>{loading ? 'Please wait.' : jobs.length ? 'No jobs match these filters.' : 'New bookings automatically create jobs for your team.'}</Text></View>}
+        ListEmptyComponent={<View style={styles.empty}><Text style={styles.emptyTitle}>{loading ? 'Loading jobs…' : !canView ? 'Job view permission required' : 'Your work queue is clear'}</Text><Text style={styles.muted}>{loading ? 'Please wait.' : !canView ? 'Ask an organization owner to grant jobs view access.' : jobs.length ? 'No jobs match these filters.' : 'New bookings automatically create jobs for your team.'}</Text></View>}
         renderItem={({ item }) => (
           <View style={styles.card}>
             <View style={styles.cardHeader}>
@@ -224,11 +268,13 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  appBar: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.card },
+  appBarBack: { width: 40, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
+  appBarCopy: { flex: 1, minWidth: 0 },
+  appBarTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  appBarSubtitle: { color: colors.muted, fontSize: 11, marginTop: 2 },
+  appBarAction: { width: 42, height: 42, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 18, paddingBottom: 36, gap: 12 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
-  backText: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  title: { color: colors.text, fontSize: 26, fontWeight: '800' },
-  subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 4, marginBottom: 16 },
   stats: { flexDirection: 'row', gap: 8, marginBottom: 14 },
   stat: { flex: 1, backgroundColor: colors.card, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: colors.border },
   statValue: { color: colors.text, fontSize: 20, fontWeight: '800' },
@@ -236,7 +282,7 @@ const styles = StyleSheet.create({
   search: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, color: colors.text, paddingHorizontal: 13, minHeight: 44 },
   filters: { gap: 8, paddingVertical: 12 },
   filter: { borderWidth: 1, borderColor: colors.border, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 8 },
-  filterSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterSelected: { backgroundColor: colors.primary },
   filterText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   filterTextSelected: { color: colors.onPrimary },
   card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 14, gap: 10 },

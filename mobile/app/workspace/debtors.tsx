@@ -5,10 +5,10 @@ import { router } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { AppIcon as Ionicons } from '../../src/AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from '../../src/AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from '../../src/Typography';
 import { useAuth } from '../../src/auth';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { friendlyErrorMessage } from '../../src/errorHandling';
 import { supabase } from '../../src/supabase';
 import { getNativeWorkspace } from '../../src/workspace';
@@ -73,6 +73,7 @@ function debtCustomer(debt: Debt): Customer | null {
 }
 
 export default function DebtorsScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [currency, setCurrency] = useState('₦');
@@ -324,9 +325,9 @@ export default function DebtorsScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/more')} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+        <AppBackButton accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/more')} style={styles.back} />
         <View style={{ flex: 1 }}><Text style={styles.title}>Receivables</Text><Text style={styles.subtitle}>Track customer balances and payments</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Refresh receivables" onPress={() => { setRefreshing(true); void load(); }} style={styles.refresh}><Ionicons name="refresh" size={19} color={colors.primaryForeground} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh receivables" onPress={() => { setRefreshing(true); void load(); }} style={[styles.refresh, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="refresh" size={19} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>
       </View>
       <ScrollView horizontal style={styles.summaryScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.summaryRow}>
         <Summary label="Outstanding" value={formatAmount(totals.outstanding)} note={`${totals.count} open balance${totals.count === 1 ? '' : 's'}`} />
@@ -374,7 +375,7 @@ export default function DebtorsScreen() {
             return (
               <View style={styles.debtCard}>
                 <View style={styles.debtTop}>
-                  <View style={styles.customerIcon}><Ionicons name="people-outline" size={18} color={colors.primaryForeground} /></View>
+                  <View style={[styles.customerIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="people-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
                   <View style={{ flex: 1, minWidth: 0 }}><Text style={styles.customerName} numberOfLines={1}>{debtCustomer(item)?.name ?? 'Customer'}</Text><Text style={styles.customerMeta} numberOfLines={1}>{debtCustomer(item)?.phone ?? debtCustomer(item)?.email ?? 'No contact details'}</Text></View>
                   <Text style={styles.balance}>{formatAmount(item.remaining_balance)}</Text>
                 </View>
@@ -429,7 +430,7 @@ function Filter({ label, selected, onPress }: { label: string; selected: boolean
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
-  back: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 11, marginTop: 3 },
   refresh: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },

@@ -1,5 +1,5 @@
-import { WorkspaceScreen } from './[screen]';
+import ProfitabilityReport from '../../src/ProfitabilityScreen';
 
 export default function ProfitabilityScreen() {
-  return <WorkspaceScreen screenOverride="profit" />;
+  return <ProfitabilityReport />;
 }

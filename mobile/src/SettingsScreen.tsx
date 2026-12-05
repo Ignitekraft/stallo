@@ -4,11 +4,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
 import { LoadingState } from './LoadingState';
 import { PinKeypad } from './PinKeypad';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace, type PosDiscountMode } from './workspace';
@@ -158,6 +158,7 @@ function Toggle({
 }
 
 export default function SettingsScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const { preference, setPreference } = useThemePreference();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -482,7 +483,7 @@ export default function SettingsScreen() {
     return (
       <SafeAreaView edges={['top']} style={styles.safe}>
         <View style={styles.header}>
-          <Pressable disabled={loading} onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+          <AppBackButton disabled={loading} onPress={() => router.back()} style={styles.back} />
           <Text style={styles.title}>Settings</Text>
         </View>
         <View style={styles.loadingContent}>
@@ -495,12 +496,12 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+        <AppBackButton onPress={() => router.back()} style={styles.back} />
         <Text style={styles.title}>Settings</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.hero}>
-          <View style={styles.heroIcon}><Ionicons name="business-outline" size={24} color={colors.brandText} /></View>
+          <View style={[styles.heroIcon, { backgroundColor: iconTileColors.background(colors.brandSurfaceSecondary) }]}><Ionicons name="business-outline" size={24} color={iconTileColors.foreground(colors.brandText)} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.heroTitle}>Workspace settings</Text>
             <Text style={styles.sectionDescription}>Business identity, checkout, receipts, and security.</Text>
@@ -512,7 +513,7 @@ export default function SettingsScreen() {
           <View style={styles.photoRow}>
             {form.logo_url
               ? <Image accessibilityLabel="Business profile photo" source={{ uri: form.logo_url }} style={styles.businessPhoto} />
-              : <View style={styles.photoPlaceholder}><Ionicons name="business-outline" size={26} color={colors.primaryForeground} /></View>}
+              : <View style={[styles.photoPlaceholder, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="business-outline" size={26} color={iconTileColors.foreground(colors.primaryForeground)} /></View>}
             <View style={styles.photoDetails}>
               <Text style={styles.securityTitle}>Business profile photo</Text>
               <Text style={styles.sectionDescription}>Used to identify your business and optionally appear on receipts.</Text>
@@ -701,7 +702,7 @@ function ActionButton({
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { height: 58, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center' },
-  back: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
+  back: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 8, backgroundColor: colors.primarySoft },
   title: { fontSize: 21, fontWeight: '700', color: colors.text },
   loadingContent: { flex: 1, paddingHorizontal: 16, paddingTop: 16 },
   content: { padding: 16, gap: 14, paddingBottom: 44 },

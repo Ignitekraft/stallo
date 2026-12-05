@@ -11,14 +11,18 @@
     "splash": {
       "image": "./assets/stallo-splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#050914",
+      "backgroundColor": "#000000",
       "dark": {
         "image": "./assets/stallo-splash.png",
         "resizeMode": "contain",
-        "backgroundColor": "#050914"
+        "backgroundColor": "#000000"
       }
     },
     "ios": {
+      "icon": {
+        "light": "./assets/stallo-app-icon.png",
+        "dark": "./assets/stallo-app-icon.png"
+      },
       "supportsTablet": false,
       "userInterfaceStyle": "automatic",
       "bundleIdentifier": "com.stallo.mobile"

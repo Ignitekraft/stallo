@@ -204,7 +204,7 @@ export function PinKeypad({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, justifyContent: 'center', padding: 22 },
-  screenPanel: { width: '100%', maxWidth: 420, alignSelf: 'center', borderRadius: 28, padding: 24 },
+  screenPanel: { width: '100%', maxWidth: 420, alignSelf: 'center', borderRadius: 28, borderColor: colors.primaryTint, padding: 24 },
   screenBrand: { alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
   modalBrand: { alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
   pinBrandLogo: { width: 220, height: 82 },
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   description: { color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7 },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 14, marginBottom: 14 },
   dot: { width: 13, height: 13, borderRadius: 7, borderWidth: 1.5, borderColor: colors.border },
-  dotFilled: { backgroundColor: colors.primaryForeground, borderColor: colors.primaryForeground },
+  dotFilled: { backgroundColor: colors.primary, borderColor: colors.primary },
   error: { color: colors.danger, textAlign: 'center', minHeight: 34, fontSize: 12, paddingTop: 8 },
   errorSpace: { height: 34 },
   keypad: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignSelf: 'center', width: '100%', maxWidth: 324, columnGap: 5, rowGap: 5 },

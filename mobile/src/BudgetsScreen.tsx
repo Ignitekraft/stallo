@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace } from './workspace';
@@ -69,6 +69,7 @@ const allocationAmount = (envelope: Pick<Envelope, 'allocation_type' | 'allocati
 const formatDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 export default function BudgetsScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const firstPeriod = useMemo(currentMonth, []);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -421,9 +422,9 @@ export default function BudgetsScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+        <AppBackButton onPress={() => router.back()} style={styles.back} />
         <Text style={styles.title}>Budgets</Text>
-        <Pressable onPress={() => void load()} style={styles.refresh}><Ionicons name="refresh" size={19} color={colors.primaryForeground} /></Pressable>
+        <Pressable onPress={() => void load()} style={[styles.refresh, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="refresh" size={19} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>
       </View>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -486,8 +487,8 @@ export default function BudgetsScreen() {
                       <Text style={styles.muted}>{envelope.allocation_type === 'percentage' ? `${envelope.allocation_value}% of revenue` : `${envelope.allocation_type} · ${money(amount)}`}</Text>
                     </View>
                     <View style={styles.envelopeActions}>
-                      {permissions.edit && <Pressable onPress={() => openEdit(envelope)} style={styles.iconButton}><Ionicons name="create-outline" size={18} color={colors.primaryForeground} /></Pressable>}
-                      {permissions.remove && <Pressable onPress={() => setDeleteTarget(envelope)} style={styles.iconButton}><Ionicons name="trash-outline" size={18} color={colors.danger} /></Pressable>}
+                      {permissions.edit && <Pressable onPress={() => openEdit(envelope)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="create-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+                      {permissions.remove && <Pressable onPress={() => setDeleteTarget(envelope)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="trash-outline" size={18} color={iconTileColors.foreground(colors.danger)} /></Pressable>}
                     </View>
                   </View>
                   <View style={styles.amountRow}><Text style={styles.amount}>{money(amount)}</Text><Text style={styles.muted}>{money(spent)} spent</Text></View>
@@ -501,8 +502,8 @@ export default function BudgetsScreen() {
                           <Text style={styles.muted}>{child.allocation_type === 'percentage' ? `${child.allocation_value}% of parent · ${money(childAmount)}` : money(childAmount)}</Text>
                         </View>
                         <Text style={styles.muted}>{money(spentForEnvelope(child.id))} spent</Text>
-                        {permissions.edit && <Pressable onPress={() => openEdit(child)} style={styles.iconButton}><Ionicons name="create-outline" size={17} color={colors.primaryForeground} /></Pressable>}
-                        {permissions.remove && <Pressable onPress={() => setDeleteTarget(child)} style={styles.iconButton}><Ionicons name="trash-outline" size={17} color={colors.danger} /></Pressable>}
+                        {permissions.edit && <Pressable onPress={() => openEdit(child)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="create-outline" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+                        {permissions.remove && <Pressable onPress={() => setDeleteTarget(child)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="trash-outline" size={17} color={iconTileColors.foreground(colors.danger)} /></Pressable>}
                       </View>
                     );
                   })}
@@ -595,7 +596,7 @@ function Summary({ title, value }: { title: string; value: string }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { height: 58, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center' },
-  back: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
+  back: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 8, backgroundColor: colors.primarySoft },
   title: { flex: 1, fontSize: 21, fontWeight: '700', color: colors.text },
   refresh: { width: 38, height: 38, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 15, gap: 12, paddingBottom: 40 },

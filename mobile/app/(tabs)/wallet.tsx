@@ -6,7 +6,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { supabase } from '../../src/supabase';
 import { useAuth } from '../../src/auth';
 import { getNativeWorkspace } from '../../src/workspace';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { LoadingOverlay } from '../../src/LoadingState';
 import { PinKeypad } from '../../src/PinKeypad';
 import { TransactionSuccessModal, type TransactionReceipt } from '../../src/TransactionSuccessModal';
@@ -153,6 +153,7 @@ function ValidationCheck({ valid }: { valid: boolean }) {
 }
 
 export default function WalletScreen() {
+  const iconTileColors = useIconTileColors();
   const isDark = useColorScheme() === 'dark';
   const { user } = useAuth();
   const router = useRouter();
@@ -613,12 +614,12 @@ export default function WalletScreen() {
           accessibilityLabel="Transaction history"
           onPress={openTransactionHistory}
           hitSlop={8}
-          style={styles.historyButton}
+          style={[styles.historyButton, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}
         >
-          <Ionicons name="time-outline" size={22} color={colors.primaryForeground} />
+          <Ionicons name="time-outline" size={22} color={iconTileColors.foreground(colors.primaryForeground)} />
         </Pressable>
       </View>
-      {!organizationId ? (
+      {!organizationId && !loading ? (
         <View style={styles.empty}><Ionicons name="wallet-outline" size={28} color={colors.primaryForeground} /><Text style={styles.emptyTitle}>Set up your workspace</Text><Text style={styles.muted}>Your business wallet will be available when you join a workspace.</Text></View>
       ) : (
         <ScrollView
@@ -643,7 +644,8 @@ export default function WalletScreen() {
                 </View>
                 <View style={styles.balanceValueRow}>
                   <Text style={[styles.balanceValue, isDark && styles.darkBalanceText]} numberOfLines={1} adjustsFontSizeToFit>
-                    {balanceVisible ? formatBalance(balance) : '₦••••••'}
+                    <Text style={styles.balanceCurrency}>₦</Text>
+                    {balanceVisible ? formatBalance(balance).slice(1) : '••••••'}
                   </Text>
                 </View>
               </View>
@@ -652,12 +654,12 @@ export default function WalletScreen() {
                 onPress={() => setTopupVisible(true)}
                 style={[styles.fundButton, isDark && styles.fundButtonDark]}
               >
-                <Ionicons name="add" size={17} color={isDark ? colors.primary : colors.brandSurface} />
-                <Text style={styles.fundText}>Add funds</Text>
+                <Ionicons name="add" size={17} color={isDark ? colors.primary : colors.onPrimary} />
+                <Text style={[styles.fundText, isDark && styles.fundTextDark]}>Add funds</Text>
               </Pressable>
             </View>
             <View style={styles.securePayments}>
-              <Ionicons name="shield-checkmark" size={14} color={colors.success} />
+              <Ionicons name="shield-checkmark" size={14} color={isDark ? colors.success : colors.brandCardIconSurface} />
               <Text style={[styles.balanceFootnote, isDark && styles.darkBalanceText]}>Secure payments</Text>
             </View>
           </View>
@@ -665,8 +667,8 @@ export default function WalletScreen() {
           <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Pay for a service</Text><Text style={styles.muted}>Airtime, data and essential bills</Text></View>
           <View style={styles.services}>
             {serviceOptions.map((option) => (
-              <Pressable key={option.key} onPress={() => { setService(option.key); setSelectedItem(null); setNetworkManuallySelected(false); setVerified(false); }} style={[styles.serviceCard, service === option.key && styles.serviceCardActive]}>
-                <View style={[styles.serviceIcon, service === option.key && styles.serviceIconActive]}><Ionicons name={option.icon} size={18} color={service === option.key ? colors.onPrimary : colors.primaryForeground} /></View>
+              <Pressable key={option.key} onPress={() => { setService(option.key); setSelectedItem(null); setNetworkManuallySelected(false); setVerified(false); }} style={[styles.serviceCard, service === option.key && styles.serviceCardActive, !isDark && styles.lightCardBorder]}>
+                <View style={[styles.serviceIcon, service === option.key && styles.serviceIconActive, { backgroundColor: iconTileColors.background(service === option.key ? colors.primary : colors.primarySoft) }]}><Ionicons name={option.icon} size={18} color={iconTileColors.foreground(service === option.key ? colors.onPrimary : colors.primaryForeground)} /></View>
                 <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.serviceName, service === option.key && styles.serviceNameActive]}>{option.label}</Text>
               </Pressable>
             ))}
@@ -838,15 +840,15 @@ export default function WalletScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`View ${walletTransactionTitle(item)} receipt`}
                   onPress={() => void openTransactionReceipt(item)}
-                  style={styles.transaction}
+                  style={[styles.transaction, !isDark && styles.lightCardBorder]}
                 >
-                  <View style={[styles.transactionIcon, item.direction === 'CREDIT' ? styles.inboundIcon : styles.outboundIcon]}>
-                    <Ionicons name={item.direction === 'CREDIT' ? 'arrow-down' : 'arrow-up'} size={17} color={item.direction === 'CREDIT' ? colors.success : colors.danger} />
+                  <View style={[styles.transactionIcon, item.direction === 'CREDIT' ? styles.inboundIcon : styles.outboundIcon, item.direction === 'DEBIT' && { backgroundColor: iconTileColors.background(colors.dangerSoft) }]}>
+                    <Ionicons name={item.direction === 'CREDIT' ? 'arrow-down' : 'arrow-up'} size={17} color={iconTileColors.foreground(item.direction === 'CREDIT' ? colors.primary : colors.danger)} />
                   </View>
                   <View style={styles.transactionText}>
                     <Text style={styles.transactionTitle}>{walletTransactionTitle(item)}</Text>
                     <Text style={styles.transactionDate}>{new Date(item.created_at).toLocaleString()}</Text>
-                    <Text style={[styles.transactionStatus, { color: transactionStatusColor(item.status) }]}>{item.status.toLowerCase()}</Text>
+                    <Text style={[styles.transactionStatus, { color: transactionStatusColor(item.status) }, item.status === 'SUCCEEDED' && !isDark && styles.transactionStatusSucceededLight]}>{item.status.toLowerCase()}</Text>
                   </View>
                   <View style={styles.transactionTrailing}>
                     <Text style={[styles.transactionAmount, amountStyle]}>
@@ -865,7 +867,7 @@ export default function WalletScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Dismiss wallet top-up" onPress={() => setTopupVisible(false)} style={StyleSheet.absoluteFill} />
           <View style={styles.modalSheet}>
             <View style={styles.sheetHandle} />
-            <View style={styles.cardHeading}><View><Text style={styles.cardTitle}>Add funds</Text><Text style={styles.muted}>Secure checkout powered by Flutterwave</Text></View><Pressable onPress={() => setTopupVisible(false)} style={styles.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable></View>
+            <View style={styles.cardHeading}><View><Text style={styles.cardTitle}>Add funds</Text><Text style={styles.muted}>Secure checkout powered by Flutterwave</Text></View><Pressable onPress={() => setTopupVisible(false)} style={[styles.close, { backgroundColor: iconTileColors.background(colors.card) }]}><Ionicons name="close" size={19} color={iconTileColors.foreground(colors.muted)} /></Pressable></View>
             <Text style={styles.fieldLabel}>Amount in naira</Text>
             <TextInput value={topupAmount} onChangeText={setTopupAmount} style={styles.input} placeholder="e.g. 5000" keyboardType="decimal-pad" autoFocus />
             <Text style={styles.topupHint}>Minimum ₦100 · maximum ₦1,000,000</Text>
@@ -880,7 +882,7 @@ export default function WalletScreen() {
             <View style={styles.sheetHandle} />
             <View style={styles.cardHeading}>
               <View><Text style={styles.cardTitle}>Choose a data plan</Text><Text style={styles.muted}>{selectedNetwork ? networkOptions.find((item) => item.key === selectedNetwork)?.label : ''} · {dataValidity}</Text></View>
-              <Pressable onPress={() => setPlanPickerVisible(false)} style={styles.close}><Ionicons name="close" size={19} color={colors.muted} /></Pressable>
+              <Pressable onPress={() => setPlanPickerVisible(false)} style={[styles.close, { backgroundColor: iconTileColors.background(colors.card) }]}><Ionicons name="close" size={19} color={iconTileColors.foreground(colors.muted)} /></Pressable>
             </View>
             <FlatList
               data={dataPlans}
@@ -947,11 +949,13 @@ const styles = StyleSheet.create({
   balanceLabel: { color: colors.brandCardSecondary, fontSize: 12, fontWeight: '500' },
   darkBalanceText: { color: '#000000' },
   balanceValueRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-  balanceValue: { flexShrink: 1, color: colors.brandCardText, fontSize: 30, fontWeight: '700', letterSpacing: -0.5 },
+  balanceValue: { flexShrink: 1, color: colors.brandCardText, fontSize: 28.5, fontWeight: '700', letterSpacing: -0.5 },
+  balanceCurrency: { fontSize: 27, fontWeight: '700' },
   balanceVisibility: { width: 24, height: 21, alignItems: 'center', justifyContent: 'center' },
-  fundButton: { minHeight: 42, minWidth: 102, paddingHorizontal: 10, borderRadius: 13, backgroundColor: colors.brandText, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center' },
+  fundButton: { minHeight: 42, minWidth: 102, paddingHorizontal: 10, borderRadius: 13, backgroundColor: colors.primary, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center' },
   fundButtonDark: { backgroundColor: '#000000' },
-  fundText: { color: colors.brandSurface, fontSize: 11, fontWeight: '700' },
+  fundText: { color: colors.onPrimary, fontSize: 11, fontWeight: '700' },
+  fundTextDark: { color: colors.primary },
   securePayments: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 10 },
   balanceFootnote: { color: colors.brandCardSecondary, fontSize: 10, textAlign: 'center' },
   sectionHeading: { gap: 3, marginTop: 7 },
@@ -962,6 +966,7 @@ const styles = StyleSheet.create({
   muted: { color: colors.muted, fontSize: 11 },
   services: { flexDirection: 'row', gap: 6 },
   serviceCard: { flex: 1, minWidth: 0, minHeight: 78, borderRadius: 15, paddingHorizontal: 3, paddingVertical: 8, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 5, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  lightCardBorder: { borderColor: 'rgba(0, 0, 0, 0.072)' },
   serviceCardActive: { borderColor: colors.primaryBorder, backgroundColor: colors.primarySoft },
   serviceIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
   serviceIconActive: { backgroundColor: colors.primary },
@@ -1022,12 +1027,13 @@ const styles = StyleSheet.create({
   activityCard: { gap: 8 },
   transaction: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 15, backgroundColor: colors.card, paddingHorizontal: 12 },
   transactionIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  inboundIcon: { backgroundColor: colors.successSoft },
+  inboundIcon: { backgroundColor: colors.brandSurfaceSecondary },
   outboundIcon: { backgroundColor: colors.dangerSoft },
   transactionText: { flex: 1, gap: 3 },
   transactionTitle: { color: colors.text, fontSize: 12, fontWeight: '600' },
   transactionDate: { color: colors.muted, fontSize: 9 },
   transactionStatus: { fontSize: 9, fontWeight: '600', textTransform: 'capitalize' },
+  transactionStatusSucceededLight: { alignSelf: 'flex-start', color: colors.primary, backgroundColor: colors.brandSurfaceSecondary, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
   transactionTrailing: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   transactionAmount: { color: colors.text, fontSize: 11, fontWeight: '700' },
   credit: { color: colors.success },

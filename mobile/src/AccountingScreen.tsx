@@ -2,14 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace } from './workspace';
 import { hasNativePermission } from './access';
 import { friendlyErrorMessage } from './errorHandling';
+import { shareCsv } from './shareCsv';
 
 type Account = { id: string; code: string; name: string; account_type: string; system_key: string | null; is_active: boolean };
 type Expense = {
@@ -25,8 +26,17 @@ type Expense = {
   expense_account_id: string;
   paid_from_account_id: string | null;
 };
-type Journal = { id: string; entry_date: string; branch_name: string; status: string };
+type Journal = {
+  id: string;
+  entry_date: string;
+  branch_name: string;
+  status: string;
+  source_type: string;
+  description: string;
+  cost_of_goods_complete: boolean | null;
+};
 type JournalLine = { journal_id: string; account_id: string; debit: number; credit: number };
+type LedgerBalance = { account_id: string; debit: number; credit: number };
 type Period = { id: string; period_start: string; period_end: string; status: 'OPEN' | 'CLOSED'; closed_at: string | null };
 type OpeningBalance = { amount: string; side: 'debit' | 'credit' };
 
@@ -49,6 +59,7 @@ const isDate = (value: string) => {
 };
 
 export default function AccountingScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const initialRange = useMemo(monthRange, []);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -63,11 +74,13 @@ export default function AccountingScreen() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [journals, setJournals] = useState<Journal[]>([]);
   const [journalLines, setJournalLines] = useState<JournalLine[]>([]);
+  const [ledgerBalances, setLedgerBalances] = useState<LedgerBalance[]>([]);
   const [period, setPeriod] = useState<Period | null>(null);
   const [earliestJournalDate, setEarliestJournalDate] = useState<string | null>(null);
   const [openingBalanceExists, setOpeningBalanceExists] = useState(false);
   const [canCreateExpense, setCanCreateExpense] = useState(false);
   const [canManage, setCanManage] = useState(false);
+  const [canView, setCanView] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -107,46 +120,75 @@ export default function AccountingScreen() {
         setExpenses([]);
         setJournals([]);
         setJournalLines([]);
+        setLedgerBalances([]);
         return;
       }
 
-      const [createAllowed, manageAllowed] = await Promise.all([
+      const [viewAllowed, createAllowed, manageAllowed] = await Promise.all([
+        hasNativePermission(user.id, workspace.organizationId, 'accounting', 'view'),
         hasNativePermission(user.id, workspace.organizationId, 'accounting', 'create'),
         hasNativePermission(user.id, workspace.organizationId, 'accounting', 'approve'),
       ]);
+      setCanView(viewAllowed);
       const ownerOrManager = workspace.role === 'owner' || workspace.role === 'manager';
       setCanCreateExpense(createAllowed && ownerOrManager);
       setCanManage(manageAllowed && ownerOrManager);
+      if (!viewAllowed) {
+        setAccounts([]);
+        setExpenses([]);
+        setJournals([]);
+        setJournalLines([]);
+        setLedgerBalances([]);
+        return;
+      }
 
-      const [accountResult, expenseResult, journalResult, branchResult] = await Promise.all([
+      const [accountResult, branchResult] = await Promise.all([
         supabase.from('accounting_accounts').select('id,code,name,account_type,system_key,is_active')
           .eq('organization_id', workspace.organizationId).order('code'),
-        supabase.from('accounting_expenses')
+        supabase.rpc('get_accounting_branches', { _organization_id: workspace.organizationId }),
+      ]);
+      if (accountResult.error) throw accountResult.error;
+      if (branchResult.error) throw branchResult.error;
+      const nextAccounts = (accountResult.data ?? []) as Account[];
+      const nextBranches = (branchResult.data ?? []).map((branch: { branch_name: string }) => branch.branch_name);
+      const nextExpenses: Expense[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase.from('accounting_expenses')
           .select('id,expense_date,branch_name,vendor,description,amount,amount_paid,settlement_status,status,expense_account_id,paid_from_account_id')
           .eq('organization_id', workspace.organizationId)
           .gte('expense_date', appliedStart).lte('expense_date', appliedEnd)
-          .order('expense_date', { ascending: false }).limit(500),
-        supabase.from('accounting_journals').select('id,entry_date,branch_name,status')
+          .order('expense_date', { ascending: false })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        const page = (data ?? []) as Expense[];
+        nextExpenses.push(...page);
+        if (page.length < 1000) break;
+      }
+      const nextJournals: Journal[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase.from('accounting_journals')
+          .select('id,entry_date,branch_name,status,source_type,description,cost_of_goods_complete')
           .eq('organization_id', workspace.organizationId)
           .gte('entry_date', appliedStart).lte('entry_date', appliedEnd)
-          .eq('status', 'POSTED').limit(1000),
-        supabase.from('branches').select('name').eq('organization_id', workspace.organizationId).order('name'),
-      ]);
-      if (accountResult.error) throw accountResult.error;
-      if (expenseResult.error) throw expenseResult.error;
-      if (journalResult.error) throw journalResult.error;
-      if (branchResult.error) throw branchResult.error;
-      const nextAccounts = (accountResult.data ?? []) as Account[];
-      const nextBranches = (branchResult.data ?? []).map((branch) => branch.name);
-      const nextJournals = (journalResult.data ?? []) as Journal[];
+          .eq('status', 'POSTED')
+          .order('entry_date', { ascending: false })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        const page = (data ?? []) as Journal[];
+        nextJournals.push(...page);
+        if (page.length < 1000) break;
+      }
       let nextLines: JournalLine[] = [];
       if (nextJournals.length) {
-        const { data, error } = await supabase.from('accounting_journal_lines')
-          .select('journal_id,account_id,debit,credit')
-          .eq('organization_id', workspace.organizationId)
-          .in('journal_id', nextJournals.map((journal) => journal.id));
-        if (error) throw error;
-        nextLines = (data ?? []) as JournalLine[];
+        for (let offset = 0; offset < nextJournals.length; offset += 400) {
+          const journalIds = nextJournals.slice(offset, offset + 400).map((journal) => journal.id);
+          const { data, error } = await supabase.from('accounting_journal_lines')
+            .select('journal_id,account_id,debit,credit')
+            .eq('organization_id', workspace.organizationId)
+            .in('journal_id', journalIds);
+          if (error) throw error;
+          nextLines.push(...((data ?? []) as JournalLine[]));
+        }
       }
       const [periodResult, openingResult, earliestResult] = await Promise.all([
         supabase.from('accounting_periods').select('id,period_start,period_end,status,closed_at')
@@ -161,11 +203,18 @@ export default function AccountingScreen() {
       if (periodResult.error) throw periodResult.error;
       if (openingResult.error) throw openingResult.error;
       if (earliestResult.error) throw earliestResult.error;
+      let nextBalances: LedgerBalance[] = [];
+      if (ownerOrManager && selectedBranch === '__ALL__' && appliedEnd <= localDate()) {
+        const { data, error } = await supabase.rpc('get_accounting_balances', { _as_of: appliedEnd });
+        if (error) throw error;
+        nextBalances = (data ?? []) as LedgerBalance[];
+      }
       setAccounts(nextAccounts);
       setBranches(nextBranches);
-      setExpenses((expenseResult.data ?? []) as Expense[]);
+      setExpenses(nextExpenses);
       setJournals(nextJournals);
       setJournalLines(nextLines);
+      setLedgerBalances(nextBalances);
       setPeriod((periodResult.data ?? null) as Period | null);
       setOpeningBalanceExists(Boolean(openingResult.data));
       setEarliestJournalDate(earliestResult.data?.entry_date ?? null);
@@ -185,7 +234,7 @@ export default function AccountingScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user?.id, appliedStart, appliedEnd]);
+  }, [user?.id, appliedStart, appliedEnd, selectedBranch]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -205,6 +254,30 @@ export default function AccountingScreen() {
   const visibleExpenses = selectedBranch === '__ALL__' ? expenses : expenses.filter((expense) => expense.branch_name === selectedBranch);
   const postedExpenses = visibleExpenses.filter((expense) => expense.status === 'POSTED');
   const unpaidBalance = postedExpenses.reduce((sum, expense) => sum + Math.max(Number(expense.amount) - Number(expense.amount_paid), 0), 0);
+  const incompleteCostCount = visibleJournals.filter((journal) =>
+    journal.source_type === 'ORDER_SALE' && journal.cost_of_goods_complete !== true,
+  ).length;
+  const trialBalanceRows = ledgerBalances.flatMap((row) => {
+    const account = accountById.get(row.account_id);
+    if (!account) return [];
+    const debit = Number(row.debit || 0);
+    const credit = Number(row.credit || 0);
+    const debitNormal = ['ASSET', 'EXPENSE'].includes(account.account_type);
+    return [{ account, debit, credit, balance: debitNormal ? debit - credit : credit - debit }];
+  });
+  const trialBalanceTotals = trialBalanceRows.reduce((totals, row) => ({
+    debit: totals.debit + row.debit,
+    credit: totals.credit + row.credit,
+  }), { debit: 0, credit: 0 });
+  const assetRows = trialBalanceRows.filter((row) => row.account.account_type === 'ASSET');
+  const liabilityRows = trialBalanceRows.filter((row) => row.account.account_type === 'LIABILITY');
+  const equityRows = trialBalanceRows.filter((row) => row.account.account_type === 'EQUITY');
+  const currentEarnings = trialBalanceRows
+    .filter((row) => ['REVENUE', 'EXPENSE'].includes(row.account.account_type))
+    .reduce((sum, row) => sum + (row.account.account_type === 'REVENUE' ? row.balance : -row.balance), 0);
+  const totalAssets = assetRows.reduce((sum, row) => sum + row.balance, 0);
+  const totalLiabilities = liabilityRows.reduce((sum, row) => sum + row.balance, 0);
+  const totalEquity = equityRows.reduce((sum, row) => sum + row.balance, 0) + currentEarnings;
 
   const applyPeriod = () => {
     if (!isDate(periodStart) || !isDate(periodEnd) || periodStart > periodEnd) {
@@ -378,6 +451,34 @@ export default function AccountingScreen() {
   };
 
   const money = (value: number) => `${currency}${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const exportLedger = async () => {
+    try {
+      const journalById = new Map(visibleJournals.map((journal) => [journal.id, journal]));
+      const rows = journalLines.flatMap((line) => {
+        const journal = journalById.get(line.journal_id);
+        const account = accountById.get(line.account_id);
+        if (!journal || !account) return [];
+        return [[
+          journal.entry_date,
+          journal.branch_name,
+          journal.id,
+          journal.source_type,
+          journal.description,
+          account.code,
+          account.name,
+          account.account_type,
+          line.debit,
+          line.credit,
+        ]];
+      });
+      await shareCsv('stallo-accounting-ledger.csv', [
+        ['Date', 'Branch', 'Journal ID', 'Source', 'Description', 'Account code', 'Account', 'Account type', 'Debit', 'Credit'],
+        ...rows,
+      ], 'Export accounting ledger');
+    } catch (error) {
+      Alert.alert('Could not export ledger', friendlyErrorMessage(error, 'The accounting ledger could not be shared.'));
+    }
+  };
   const openNewExpense = () => {
     resetExpenseForm();
     setExpenseModal(true);
@@ -386,9 +487,9 @@ export default function AccountingScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+        <AppBackButton onPress={() => router.back()} style={styles.back} />
         <View style={{ flex: 1 }}><Text style={styles.title}>Accounting</Text><Text style={styles.subtitle}>Ledger, expenses and cash obligations</Text></View>
-        {canCreateExpense && <Pressable onPress={openNewExpense} style={styles.add}><Ionicons name="add" size={23} color={colors.onPrimary} /></Pressable>}
+        {canCreateExpense && <Pressable onPress={openNewExpense} style={[styles.add, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="add" size={23} color={iconTileColors.foreground(colors.onPrimary)} /></Pressable>}
       </View>
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}>
         <View style={styles.card}>
@@ -397,6 +498,7 @@ export default function AccountingScreen() {
             <View style={{ flex: 1 }}><Text style={styles.label}>From</Text><TextInput value={periodStart} onChangeText={setPeriodStart} placeholder="YYYY-MM-DD" autoCapitalize="none" style={styles.input} /></View>
             <View style={{ flex: 1 }}><Text style={styles.label}>To</Text><TextInput value={periodEnd} onChangeText={setPeriodEnd} placeholder="YYYY-MM-DD" autoCapitalize="none" style={styles.input} /></View>
           </View>
+          <Pressable onPress={() => void exportLedger()} style={styles.smallButton}><Text style={styles.smallButtonText}>Export ledger CSV</Text></Pressable>
           <Pressable onPress={applyPeriod} style={styles.smallButton}><Text style={styles.smallButtonText}>Apply period</Text></Pressable>
           <Text style={styles.label}>Branch</Text>
           <View style={styles.choiceRow}>
@@ -405,7 +507,9 @@ export default function AccountingScreen() {
           </View>
         </View>
 
-        {loading ? <Text style={styles.muted}>Loading ledger and expense records…</Text> : (
+        {loading ? <Text style={styles.muted}>Loading ledger and expense records…</Text> : !canView ? (
+          <View style={styles.card}><Text style={styles.sectionTitle}>Accounting access required</Text><Text style={styles.muted}>Ask an organization owner to grant accounting view permission.</Text></View>
+        ) : (
           <>
             <View style={styles.summaryGrid}>
               <Summary label="Ledger revenue" value={money(profitAndLoss.revenue)} />
@@ -413,6 +517,36 @@ export default function AccountingScreen() {
               <Summary label="Operating result" value={money(profitAndLoss.revenue - profitAndLoss.expenses)} />
               <Summary label="Outstanding bills" value={money(unpaidBalance)} />
             </View>
+            {incompleteCostCount > 0 && <View style={styles.noticeCard}><Text style={styles.noticeText}>{incompleteCostCount} sale journal{incompleteCostCount === 1 ? '' : 's'} in this period lack complete cost-of-goods data. Profit figures may be incomplete.</Text></View>}
+
+            {trialBalanceRows.length > 0 && selectedBranch === '__ALL__' && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Trial balance through {appliedEnd}</Text>
+                <Text style={styles.muted}>Organization-wide balances from posted journal entries.</Text>
+                {trialBalanceRows.map((row) => (
+                  <View key={row.account.id} style={styles.trialRow}>
+                    <View style={{ flex: 1 }}><Text style={styles.expenseName}>{row.account.code} · {row.account.name}</Text><Text style={styles.muted}>Dr {money(row.debit)} · Cr {money(row.credit)}</Text></View>
+                    <Text style={styles.expenseValue}>{money(row.balance)}</Text>
+                  </View>
+                ))}
+                <View style={styles.trialTotal}><Text style={styles.label}>Total debits / credits</Text><Text style={styles.expenseValue}>{money(trialBalanceTotals.debit)} / {money(trialBalanceTotals.credit)}</Text></View>
+              </View>
+            )}
+            {trialBalanceRows.length > 0 && selectedBranch === '__ALL__' && (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Balance sheet as of {appliedEnd}</Text>
+                <Text style={styles.muted}>Unclosed cumulative earnings are included in equity.</Text>
+                {assetRows.map((row) => <View key={row.account.id} style={styles.balanceSheetRow}><Text style={styles.label}>{row.account.name}</Text><Text style={styles.expenseValue}>{money(row.balance)}</Text></View>)}
+                <View style={styles.trialTotal}><Text style={styles.label}>Total assets</Text><Text style={styles.expenseValue}>{money(totalAssets)}</Text></View>
+                {liabilityRows.map((row) => <View key={row.account.id} style={styles.balanceSheetRow}><Text style={styles.label}>{row.account.name}</Text><Text style={styles.expenseValue}>{money(row.balance)}</Text></View>)}
+                {equityRows.map((row) => <View key={row.account.id} style={styles.balanceSheetRow}><Text style={styles.label}>{row.account.name}</Text><Text style={styles.expenseValue}>{money(row.balance)}</Text></View>)}
+                <View style={styles.balanceSheetRow}><Text style={styles.label}>Cumulative earnings</Text><Text style={styles.expenseValue}>{money(currentEarnings)}</Text></View>
+                <View style={styles.trialTotal}><Text style={styles.label}>Liabilities + equity</Text><Text style={styles.expenseValue}>{money(totalLiabilities + totalEquity)}</Text></View>
+                <Text style={Math.abs(totalAssets - totalLiabilities - totalEquity) < 0.005 ? styles.balanced : styles.unbalanced}>
+                  {Math.abs(totalAssets - totalLiabilities - totalEquity) < 0.005 ? 'Balanced' : `Out of balance by ${money(totalAssets - totalLiabilities - totalEquity)}`}
+                </Text>
+              </View>
+            )}
 
             <View style={styles.sectionHeading}>
               <View style={{ flex: 1 }}><Text style={styles.sectionTitle}>Expenses</Text><Text style={styles.muted}>{postedExpenses.length} posted · {visibleExpenses.filter((expense) => expense.status === 'VOID').length} voided</Text></View>
@@ -533,7 +667,7 @@ function ModalActions({ cancel, submit, busy, submitLabel }: { cancel: () => voi
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 11, marginTop: 3 },
   add: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
@@ -554,6 +688,13 @@ const styles = StyleSheet.create({
   smallButton: { minHeight: 36, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 10, borderRadius: 10, backgroundColor: colors.primarySoft },
   smallButtonText: { color: colors.primaryForeground, fontSize: 10, fontWeight: '700' },
   summaryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  noticeCard: { padding: 12, borderRadius: 12, backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warning },
+  noticeText: { color: colors.text, fontSize: 11, lineHeight: 16 },
+  trialRow: { minHeight: 49, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  balanceSheetRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  trialTotal: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 4 },
+  balanced: { color: colors.success, fontSize: 11, fontWeight: '700', textAlign: 'right', marginTop: 5 },
+  unbalanced: { color: colors.danger, fontSize: 11, fontWeight: '700', textAlign: 'right', marginTop: 5 },
   summary: { width: '48%', flexGrow: 1, minHeight: 75, justifyContent: 'center', padding: 11, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
   summaryLabel: { color: colors.muted, fontSize: 10 },
   summaryValue: { color: colors.text, fontSize: 15, fontWeight: '700', marginTop: 5 },

@@ -3,7 +3,7 @@ import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
-import { AppIcon as Ionicons, type AppIconName } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons, type AppIconName } from './AppIcon';
 import { AppText as Text } from './Typography';
 import { colors } from './theme';
 import { supabase } from './supabase';
@@ -513,10 +513,7 @@ export default function StorefrontManagerScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.appBar}>
-        <Pressable onPress={() => router.back()} style={styles.appBarBack}>
-          <Ionicons name="chevron-back" size={20} color={colors.text} />
-          <Text style={styles.appBarBackText}>More</Text>
-        </Pressable>
+        <AppBackButton accessibilityLabel="Back to More" onPress={() => router.back()} style={styles.appBarBack} iconSize={20} label="More" labelStyle={styles.appBarBackText} />
         <Text style={styles.appBarTitle}>Online store</Text>
         <View style={styles.appBarSide} />
       </View>
@@ -1194,7 +1191,7 @@ function TemplateCard({
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   appBar: { height: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.background },
-  appBarBack: { width: 90, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  appBarBack: { width: 90, height: 36, flexDirection: 'row', alignItems: 'center', gap: 2, borderRadius: 12, backgroundColor: colors.primarySoft, paddingHorizontal: 8 },
   appBarBackText: { color: colors.text, fontSize: 15 },
   appBarTitle: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '700', textAlign: 'center' },
   appBarSide: { width: 90 },

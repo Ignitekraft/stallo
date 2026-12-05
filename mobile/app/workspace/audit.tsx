@@ -1,5 +1,5 @@
-import { WorkspaceScreen } from './[screen]';
+import AuditTrailScreen from '../../src/AuditTrailScreen';
 
 export default function AuditScreen() {
-  return <WorkspaceScreen screenOverride="audit" />;
+  return <AuditTrailScreen />;
 }

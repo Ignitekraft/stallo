@@ -1,4 +1,4 @@
-import { DynamicColorIOS, Platform, PlatformColor, type ColorValue } from 'react-native';
+import { DynamicColorIOS, Platform, PlatformColor, useColorScheme, type ColorValue } from 'react-native';
 import palettes from '../theme-palette.json';
 
 type PaletteToken = keyof typeof palettes.light;
@@ -54,6 +54,14 @@ export const colors = {
   statusForeground: adaptiveColor('status_foreground'),
   veil: adaptiveColor('veil'),
 } satisfies Record<string, ColorValue>;
+
+export function useIconTileColors() {
+  const isDark = useColorScheme() === 'dark';
+  return {
+    background: (darkBackground: ColorValue) => isDark ? darkBackground : colors.brandSurfaceSecondary,
+    foreground: (darkForeground: ColorValue) => isDark ? darkForeground : colors.primary,
+  };
+}
 
 export const spacing = {
   xs: 4,

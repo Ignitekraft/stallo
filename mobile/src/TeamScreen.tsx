@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace } from './workspace';
@@ -19,6 +19,8 @@ type Member = {
   display_name: string | null;
   created_at: string;
   permission_overrides: PermissionSet;
+  access_profile_id: string | null;
+  access_profile_permissions: PermissionSet | null;
 };
 type PermissionAction = 'view' | 'create' | 'edit' | 'delete' | 'approve';
 type PermissionSet = Record<string, Partial<Record<PermissionAction, boolean>>>;
@@ -60,7 +62,39 @@ const permissionAreas = [
   ['service_invoices', 'Service invoices'],
 ] as const;
 
+function getRolePermission(role: string, area: string, action: PermissionAction) {
+  if (role === 'owner' || role === 'manager') return true;
+  if (role === 'cashier') {
+    if (area === 'dashboard' && action === 'view') return true;
+    if (area === 'pos' && ['view', 'create', 'edit', 'approve'].includes(action)) return true;
+    if (area === 'products' && action === 'view') return true;
+    if (area === 'customers' && ['view', 'create', 'edit'].includes(action)) return true;
+    if (['bookings', 'jobs'].includes(area) && ['view', 'create', 'edit'].includes(action)) return true;
+    if (area === 'service_invoices' && ['view', 'create', 'edit', 'approve'].includes(action)) return true;
+    return area === 'people_hr' && action === 'view';
+  }
+  return role === 'staff' && area === 'people_hr' && action === 'view';
+}
+
+function resolveMemberPermissions(member: Member): PermissionSet {
+  const resolved: PermissionSet = {};
+  for (const [area] of permissionAreas) {
+    resolved[area] = {};
+    for (const action of permissionActions) {
+      const override = member.permission_overrides?.[area]?.[action];
+      const profilePermission = member.access_profile_permissions?.[area]?.[action];
+      resolved[area]![action] = typeof override === 'boolean'
+        ? override
+        : member.access_profile_id
+          ? profilePermission === true
+          : getRolePermission(member.role, area, action);
+    }
+  }
+  return resolved;
+}
+
 export default function TeamScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState(false);
@@ -74,6 +108,7 @@ export default function TeamScreen() {
   const [canInvite, setCanInvite] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
+  const [canView, setCanView] = useState(false);
   const [inviteVisible, setInviteVisible] = useState(false);
   const [email, setEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<string>('cashier');
@@ -93,19 +128,30 @@ export default function TeamScreen() {
       if (!workspace.organizationId) {
         setMembers([]);
         setInvites([]);
+        setCanView(false);
+        setCanInvite(false);
+        setCanEdit(false);
+        setCanDelete(false);
         return;
       }
-      const [inviteAllowed, editAllowed, deleteAllowed] = await Promise.all([
+      const [viewAllowed, inviteAllowed, editAllowed, deleteAllowed] = await Promise.all([
+        hasNativePermission(user.id, workspace.organizationId, 'team_access', 'view'),
         hasNativePermission(user.id, workspace.organizationId, 'team_access', 'create'),
         hasNativePermission(user.id, workspace.organizationId, 'team_access', 'edit'),
         hasNativePermission(user.id, workspace.organizationId, 'team_access', 'delete'),
       ]);
+      setCanView(viewAllowed);
       setCanInvite(inviteAllowed);
       setCanEdit(editAllowed);
       setCanDelete(deleteAllowed);
+      if (!viewAllowed) {
+        setMembers([]);
+        setInvites([]);
+        return;
+      }
       const [memberResult, inviteResult] = await Promise.all([
         supabase.from('organization_members')
-          .select('id,user_id,role,invited_email,display_name,created_at,permission_overrides')
+          .select('id,user_id,role,invited_email,display_name,created_at,permission_overrides,access_profile_id')
           .eq('organization_id', workspace.organizationId)
           .order('created_at'),
         supabase.from('organization_invites')
@@ -115,7 +161,21 @@ export default function TeamScreen() {
       ]);
       if (memberResult.error) throw memberResult.error;
       if (inviteResult.error) throw inviteResult.error;
-      setMembers((memberResult.data ?? []) as Member[]);
+      const loadedMembers = (memberResult.data ?? []) as Array<Omit<Member, 'access_profile_permissions'>>;
+      const profileIds = [...new Set(loadedMembers.map((member) => member.access_profile_id).filter((id): id is string => Boolean(id)))];
+      let profilePermissions = new Map<string, PermissionSet>();
+      if (profileIds.length) {
+        const { data: profiles, error: profileError } = await supabase.from('organization_access_profiles')
+          .select('id,permissions')
+          .eq('organization_id', workspace.organizationId)
+          .in('id', profileIds);
+        if (profileError) throw profileError;
+        profilePermissions = new Map((profiles ?? []).map((profile) => [profile.id, profile.permissions as PermissionSet]));
+      }
+      setMembers(loadedMembers.map((member) => ({
+        ...member,
+        access_profile_permissions: member.access_profile_id ? profilePermissions.get(member.access_profile_id) ?? null : null,
+      })));
       setInvites((inviteResult.data ?? []) as Invite[]);
     } catch (error) {
       console.error('Could not load team access:', error);
@@ -250,8 +310,12 @@ export default function TeamScreen() {
   };
 
   const openPermissions = (member: Member) => {
+    if (member.access_profile_id && !member.access_profile_permissions) {
+      Alert.alert('Access profile unavailable', 'This member’s assigned access profile could not be loaded, so their current permissions cannot be safely edited.');
+      return;
+    }
     setPermissionTarget(member);
-    setPermissionOverrides(member.permission_overrides ?? {});
+    setPermissionOverrides(resolveMemberPermissions(member));
   };
 
   const setPermission = (area: string, action: PermissionAction, allowed: boolean) => {
@@ -266,7 +330,7 @@ export default function TeamScreen() {
     setOperatingId(permissionTarget.id);
     try {
       const { data, error } = await supabase.from('organization_members')
-        .update({ permission_overrides: permissionOverrides, access_profile_id: null })
+        .update({ permission_overrides: permissionOverrides })
         .eq('organization_id', organizationId)
         .eq('id', permissionTarget.id)
         .select('id')
@@ -317,9 +381,9 @@ export default function TeamScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+        <AppBackButton onPress={() => router.back()} style={styles.back} />
         <View style={{ flex: 1 }}><Text style={styles.title}>Team</Text><Text style={styles.subtitle}>People and workspace access</Text></View>
-        {canInvite && <Pressable onPress={() => setInviteVisible(true)} style={styles.add}><Ionicons name="person-add" size={19} color={colors.onPrimary} /></Pressable>}
+        {canInvite && <Pressable onPress={() => setInviteVisible(true)} style={[styles.add, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="person-add" size={19} color={iconTileColors.foreground(colors.onPrimary)} /></Pressable>}
       </View>
       <View style={styles.searchWrap}><Ionicons name="search" size={17} color={colors.muted} /><TextInput value={query} onChangeText={setQuery} placeholder="Search people by name, email or role" style={styles.search} /></View>
       <View style={styles.stats}>
@@ -333,15 +397,15 @@ export default function TeamScreen() {
         contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
         ListHeaderComponent={pendingInvites.length ? <Text style={styles.groupTitle}>Pending invitations</Text> : null}
-        ListEmptyComponent={loading ? <Text style={styles.empty}>Loading team…</Text> : <Text style={styles.empty}>{query ? 'No matching team members.' : 'No team members found.'}</Text>}
+        ListEmptyComponent={loading ? <Text style={styles.empty}>Loading team…</Text> : !canView ? <Text style={styles.empty}>You need Team access view permission to see members and invitations.</Text> : <Text style={styles.empty}>{query ? 'No matching team members.' : 'No team members found.'}</Text>}
         ListFooterComponent={pendingInvites.length ? (
           <View style={styles.invites}>
             {pendingInvites.map((invite) => (
               <View key={invite.id} style={styles.inviteCard}>
-                <View style={styles.avatar}><Ionicons name="document-outline" size={17} color={colors.primaryForeground} /></View>
+                <View style={[styles.avatar, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="document-outline" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
                 <View style={{ flex: 1 }}><Text style={styles.memberName}>{invite.email}</Text><Text style={styles.meta}>{invite.role.replaceAll('_', ' ')} · expires {new Date(invite.expires_at).toLocaleDateString()}</Text></View>
-                {canInvite && <Pressable disabled={operatingId === invite.id} onPress={() => void resendInvite(invite)} style={styles.iconButton}><Ionicons name="refresh" size={17} color={colors.primaryForeground} /></Pressable>}
-                {canEdit && <Pressable disabled={operatingId === invite.id} onPress={() => confirmRevoke(invite)} style={styles.iconButton}><Ionicons name="close" size={17} color={colors.danger} /></Pressable>}
+                {canInvite && <Pressable disabled={operatingId === invite.id} onPress={() => void resendInvite(invite)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="refresh" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+                {canEdit && <Pressable disabled={operatingId === invite.id} onPress={() => confirmRevoke(invite)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="close" size={17} color={iconTileColors.foreground(colors.danger)} /></Pressable>}
               </View>
             ))}
           </View>
@@ -358,10 +422,10 @@ export default function TeamScreen() {
                 <View style={styles.roleBadge}><Text style={styles.roleText}>{item.role.replaceAll('_', ' ')}</Text></View>
               </View>
               <View style={styles.memberActions}>
-                {(canEdit || own) && <Pressable onPress={() => { setDisplayTarget(item); setDisplayName(item.display_name ?? ''); }} style={styles.iconButton}><Ionicons name="create-outline" size={17} color={colors.primaryForeground} /></Pressable>}
-                {canChange && <Pressable onPress={() => setRoleTarget(item)} style={styles.iconButton}><Ionicons name="settings" size={16} color={colors.primaryForeground} /></Pressable>}
-                {canChange && <Pressable onPress={() => openPermissions(item)} style={styles.iconButton}><Ionicons name="shield-checkmark" size={17} color={colors.primaryForeground} /></Pressable>}
-                {canDelete && !own && item.role !== 'owner' && <Pressable onPress={() => confirmRemove(item)} style={styles.iconButton}><Ionicons name="trash-outline" size={17} color={colors.danger} /></Pressable>}
+                {(canEdit || own) && <Pressable onPress={() => { setDisplayTarget(item); setDisplayName(item.display_name ?? ''); }} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="create-outline" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+                {canChange && <Pressable onPress={() => setRoleTarget(item)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="settings" size={16} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+                {canChange && <Pressable onPress={() => openPermissions(item)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="shield-checkmark" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+                {canDelete && !own && item.role !== 'owner' && <Pressable onPress={() => confirmRemove(item)} style={[styles.iconButton, { backgroundColor: iconTileColors.background(colors.backgroundSecondary) }]}><Ionicons name="trash-outline" size={17} color={iconTileColors.foreground(colors.danger)} /></Pressable>}
               </View>
             </View>
           );
@@ -459,7 +523,7 @@ function ModalHeader({ title, close }: { title: string; close: () => void }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 11, marginTop: 3 },
   add: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },

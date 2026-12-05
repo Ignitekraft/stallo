@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
 import { colors } from './theme';
 import { supabase } from './supabase';
@@ -27,11 +27,11 @@ type Employee = {
 };
 type Attendance = { id: string; employee_id: string; attendance_date: string; clock_in: string | null; clock_out: string | null; status: string };
 type LeaveRequest = { id: string; employee_id: string; leave_type: string; start_date: string; end_date: string; reason: string | null; status: string };
-type Compensation = { employee_id: string; base_salary: number; pension_enrolled: boolean; nhf_enrolled: boolean };
+type Compensation = { employee_id: string; base_salary: number; pay_frequency: string; pension_enrolled: boolean; nhf_enrolled: boolean };
 type PayrollRun = { id: string; period_start: string; period_end: string; pay_date: string | null; status: string; gross_total: number; employee_deductions_total: number; employer_cost_total: number; net_total: number };
 type PayrollItem = { payroll_run_id: string; employee_id: string; gross_pay: number; net_pay: number };
 type Member = { id: string; user_id: string; display_name: string | null; invited_email: string | null };
-type EmployeeDraft = { firstName: string; lastName: string; email: string; title: string; department: string; branch: string; type: string; hireDate: string; salary: string; status: string; memberId: string };
+type EmployeeDraft = { firstName: string; lastName: string; email: string; title: string; department: string; branch: string; type: string; hireDate: string; salary: string; payFrequency: string; pensionEnrolled: boolean; nhfEnrolled: boolean; status: string; memberId: string };
 
 const today = () => {
   const date = new Date();
@@ -42,9 +42,52 @@ const leaveTypes = ['ANNUAL', 'SICK', 'MATERNITY', 'PATERNITY', 'OTHER'];
 const attendanceStatuses = ['PRESENT', 'LATE', 'REMOTE', 'ABSENT', 'LEAVE'];
 const blankDraft = (branch = ''): EmployeeDraft => ({
   firstName: '', lastName: '', email: '', title: '', department: '', branch, type: 'FULL_TIME',
-  hireDate: today(), salary: '0', status: 'ACTIVE', memberId: '',
+  hireDate: today(), salary: '0', payFrequency: 'MONTHLY', pensionEnrolled: true, nhfEnrolled: false, status: 'ACTIVE', memberId: '',
 });
 const monthStart = () => `${today().slice(0, 7)}-01`;
+const isValidDate = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+};
+const nigeriaPayeBands = [
+  { width: 800_000, rate: 0 },
+  { width: 2_200_000, rate: 0.15 },
+  { width: 9_000_000, rate: 0.18 },
+  { width: 13_000_000, rate: 0.21 },
+  { width: 25_000_000, rate: 0.23 },
+  { width: Number.POSITIVE_INFINITY, rate: 0.25 },
+] as const;
+const calculateNigeriaPayroll = (salary: number, frequency: string, pensionEnrolled: boolean, nhfEnrolled: boolean) => {
+  const annualGross = frequency === 'WEEKLY' ? salary * 52 : frequency === 'BIWEEKLY' ? salary * 26 : salary * 12;
+  const annualPension = pensionEnrolled ? annualGross * 0.08 : 0;
+  const annualNhf = nhfEnrolled ? annualGross * 0.025 : 0;
+  const monthlyEquivalent = annualGross / 12;
+  let remainingTaxable = Math.max(0, annualGross - annualPension - annualNhf);
+  let annualPaye = 0;
+  if (monthlyEquivalent > 70_000) {
+    for (const band of nigeriaPayeBands) {
+      const taxableInBand = Math.min(remainingTaxable, band.width);
+      annualPaye += taxableInBand * band.rate;
+      remainingTaxable -= taxableInBand;
+      if (remainingTaxable <= 0) break;
+    }
+  }
+  const grossPay = Math.round(monthlyEquivalent * 100) / 100;
+  const paye = Math.round(annualPaye / 12 * 100) / 100;
+  const employeePension = Math.round(annualPension / 12 * 100) / 100;
+  const nhf = Math.round(annualNhf / 12 * 100) / 100;
+  const employerPension = Math.round((pensionEnrolled ? annualGross * 0.1 / 12 : 0) * 100) / 100;
+  return {
+    grossPay,
+    paye,
+    employeePension,
+    nhf,
+    employerPension,
+    netPay: Math.round((grossPay - paye - employeePension - nhf) * 100) / 100,
+  };
+};
 
 export default function PeopleHRScreen() {
   const { user } = useAuth();
@@ -60,6 +103,9 @@ export default function PeopleHRScreen() {
   const [branches, setBranches] = useState<string[]>([]);
   const [ownEmployee, setOwnEmployee] = useState<Employee | null>(null);
   const [canManage, setCanManage] = useState(false);
+  const [canManagePayroll, setCanManagePayroll] = useState(false);
+  const [canCreateEmployee, setCanCreateEmployee] = useState(false);
+  const [canView, setCanView] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -97,12 +143,38 @@ export default function PeopleHRScreen() {
         setBranches([]);
         setOwnEmployee(null);
         setCanManage(false);
+        setCanManagePayroll(false);
+        setCanCreateEmployee(false);
+        setCanView(false);
         return;
       }
-      const editPermission = await hasNativePermission(user.id, workspace.organizationId, 'people_hr', 'edit');
-      const manager = workspace.role === 'owner' || workspace.role === 'manager';
-      const managerAccess = manager && editPermission;
+      const [viewPermission, createPermission, editPermission] = await Promise.all([
+        hasNativePermission(user.id, workspace.organizationId, 'people_hr', 'view'),
+        hasNativePermission(user.id, workspace.organizationId, 'people_hr', 'create'),
+        hasNativePermission(user.id, workspace.organizationId, 'people_hr', 'edit'),
+      ]);
+      setCanView(viewPermission);
+      const managerAccess = editPermission;
+      const payrollAccess = (workspace.role === 'owner' || workspace.role === 'manager') && editPermission;
+      const createAccess = createPermission;
       setCanManage(managerAccess);
+      setCanManagePayroll(payrollAccess);
+      setCanCreateEmployee(createAccess);
+      if (!viewPermission) {
+        setEmployees([]);
+        setMembers([]);
+        setCompensation([]);
+        setPayrollRuns([]);
+        setPayrollItems([]);
+        setAttendance([]);
+        setLeaveRequests([]);
+        setBranches([]);
+        setOwnEmployee(null);
+        setCanManage(false);
+        setCanManagePayroll(false);
+        setCanCreateEmployee(false);
+        return;
+      }
       const since = new Date();
       since.setDate(since.getDate() - 13);
       const startDate = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
@@ -130,7 +202,7 @@ export default function PeopleHRScreen() {
       setOwnEmployee(self);
       if (managerAccess) {
         const [compensationResult, payrollResult] = await Promise.all([
-          supabase.from('hr_compensation').select('employee_id,base_salary,pension_enrolled,nhf_enrolled').eq('organization_id', workspace.organizationId),
+          supabase.from('hr_compensation').select('employee_id,base_salary,pay_frequency,pension_enrolled,nhf_enrolled').eq('organization_id', workspace.organizationId),
           supabase.from('hr_payroll_runs').select('id,period_start,period_end,pay_date,status,gross_total,employee_deductions_total,employer_cost_total,net_total').eq('organization_id', workspace.organizationId).order('period_start', { ascending: false }).limit(12),
         ]);
         if (compensationResult.error) throw compensationResult.error;
@@ -186,16 +258,23 @@ export default function PeopleHRScreen() {
       firstName: employee.first_name, lastName: employee.last_name, email: employee.work_email ?? '',
       title: employee.job_title ?? '', department: employee.department ?? '', branch: employee.branch_name,
       type: employee.employment_type, hireDate: employee.hire_date, salary: String(pay?.base_salary ?? 0),
+      payFrequency: pay?.pay_frequency ?? 'MONTHLY',
+      pensionEnrolled: pay?.pension_enrolled ?? true,
+      nhfEnrolled: pay?.nhf_enrolled ?? false,
       status: employee.status, memberId: employee.organization_member_id ?? '',
     });
     setEmployeeModal(true);
   };
 
   const saveEmployee = async () => {
-    if (!organizationId || !canManage) return;
+    if (!organizationId || (editing ? !canManage : !canCreateEmployee)) return;
     const salary = Number(draft.salary);
-    if (!draft.firstName.trim() || !draft.lastName.trim() || !draft.branch.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(draft.hireDate)) {
+    if (!draft.firstName.trim() || !draft.lastName.trim() || !draft.branch.trim() || !isValidDate(draft.hireDate) || (branches.length > 0 && !branches.includes(draft.branch.trim()))) {
       Alert.alert('Check employee details', 'First name, last name, branch, and a valid hire date are required.');
+      return;
+    }
+    if (draft.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email.trim())) {
+      Alert.alert('Check employee email', 'Enter a valid work email address or leave the field blank.');
       return;
     }
     if (!Number.isFinite(salary) || salary < 0 || Math.round(salary * 100) !== salary * 100) {
@@ -214,11 +293,17 @@ export default function PeopleHRScreen() {
         }).eq('organization_id', organizationId).eq('id', editing.id);
         if (error) throw error;
         const { error: payError } = await supabase.from('hr_compensation').upsert({
-          employee_id: editing.id, organization_id: organizationId, base_salary: salary, updated_by: user?.id,
+          employee_id: editing.id,
+          organization_id: organizationId,
+          base_salary: salary,
+          pay_frequency: draft.payFrequency,
+          pension_enrolled: draft.pensionEnrolled,
+          nhf_enrolled: draft.nhfEnrolled,
+          updated_by: user?.id,
         });
         if (payError) throw payError;
       } else {
-        const { error } = await supabase.rpc('create_hr_employee', {
+        const { data: employeeId, error } = await supabase.rpc('create_hr_employee', {
           _employee_number: `EMP-${Date.now().toString().slice(-8)}`,
           _first_name: draft.firstName.trim(), _last_name: draft.lastName.trim(),
           _work_email: draft.email.trim(), _phone: '', _department: draft.department.trim(),
@@ -227,6 +312,22 @@ export default function PeopleHRScreen() {
           _organization_member_id: draft.memberId || null, _base_salary: salary,
         });
         if (error) throw error;
+        if (!employeeId) throw new Error('The employee record was not returned after creation.');
+        if (canManage) {
+          const { error: compensationError } = await supabase.from('hr_compensation').update({
+            pay_frequency: draft.payFrequency,
+            pension_enrolled: draft.pensionEnrolled,
+            nhf_enrolled: draft.nhfEnrolled,
+            updated_by: user?.id,
+          }).eq('organization_id', organizationId).eq('employee_id', employeeId);
+          if (compensationError) {
+            console.error('Employee was created, but payroll settings could not be saved:', compensationError);
+            setEmployeeModal(false);
+            await load();
+            Alert.alert('Employee created; payroll settings need attention', 'The employee was saved, but pension, NHF, or pay-frequency settings could not be saved. Reopen the employee record and retry.');
+            return;
+          }
+        }
       }
       setEmployeeModal(false);
       await load();
@@ -259,7 +360,7 @@ export default function PeopleHRScreen() {
 
   const submitLeave = async () => {
     const employeeId = canManage ? leaveEmployee : ownEmployee?.id;
-    if (!organizationId || !employeeId || !leaveStart || !leaveEnd || leaveEnd < leaveStart) {
+    if (!organizationId || !employeeId || !isValidDate(leaveStart) || !isValidDate(leaveEnd) || leaveEnd < leaveStart) {
       Alert.alert('Check leave request', 'Choose an employee and valid start and end dates.');
       return;
     }
@@ -284,7 +385,7 @@ export default function PeopleHRScreen() {
   };
 
   const reviewLeave = async (leave: LeaveRequest, status: 'APPROVED' | 'DECLINED') => {
-    if (!canManage) return;
+    if (!canManagePayroll) return;
     setBusy(true);
     try {
       const { error } = await supabase.from('hr_leave_requests').update({
@@ -301,7 +402,7 @@ export default function PeopleHRScreen() {
   };
 
   const saveAttendance = async () => {
-    if (!organizationId || !attendanceEmployee || !/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate) || attendanceDate > today()) {
+    if (!organizationId || !attendanceEmployee || !isValidDate(attendanceDate) || attendanceDate > today()) {
       Alert.alert('Check attendance details', 'Choose an employee and a valid date that is not in the future.');
       return;
     }
@@ -325,22 +426,26 @@ export default function PeopleHRScreen() {
   };
 
   const createPayrollDraft = async () => {
-    if (!organizationId || !canManage || busy) return;
-    const isDate = (value: string) => {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-      const [year, month, day] = value.split('-').map(Number);
-      const parsed = new Date(Date.UTC(year, month - 1, day));
-      return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
-    };
-    if (!isDate(payrollStart) || !isDate(payrollEnd) || payrollStart > payrollEnd) {
+    if (!organizationId || !canManagePayroll || busy) return;
+    if (!isValidDate(payrollStart) || !isValidDate(payrollEnd) || payrollStart > payrollEnd) {
       Alert.alert('Check payroll period', 'Enter valid dates and make sure the end date is not before the start date.');
       return;
     }
     const activeEmployees = employees.filter((employee) => employee.status === 'ACTIVE');
     const eligible = activeEmployees.flatMap((employee) => {
-      const salary = Number(compensation.find((item) => item.employee_id === employee.id)?.base_salary ?? 0);
-      return Number.isFinite(salary) && salary > 0
-        ? [{ employee, grossCents: Math.round(salary * 100) }]
+      const employeeCompensation = compensation.find((item) => item.employee_id === employee.id);
+      const salary = Number(employeeCompensation?.base_salary ?? 0);
+      return employeeCompensation && Number.isFinite(salary) && salary > 0
+        ? [{
+          employee,
+          compensation: employeeCompensation,
+          calculation: calculateNigeriaPayroll(
+            salary,
+            employeeCompensation.pay_frequency,
+            employeeCompensation.pension_enrolled,
+            employeeCompensation.nhf_enrolled,
+          ),
+        }]
         : [];
     });
     if (!eligible.length) {
@@ -348,7 +453,10 @@ export default function PeopleHRScreen() {
       return;
     }
 
-    const grossCents = eligible.reduce((total, item) => total + item.grossCents, 0);
+    const grossTotal = eligible.reduce((total, item) => total + item.calculation.grossPay, 0);
+    const deductionsTotal = eligible.reduce((total, item) => total + item.calculation.paye + item.calculation.employeePension + item.calculation.nhf, 0);
+    const employerCostTotal = eligible.reduce((total, item) => total + item.calculation.employerPension, 0);
+    const netTotal = eligible.reduce((total, item) => total + item.calculation.netPay, 0);
     setBusy(true);
     try {
       const { data: run, error: runError } = await supabase.from('hr_payroll_runs').insert({
@@ -356,26 +464,31 @@ export default function PeopleHRScreen() {
         period_start: payrollStart,
         period_end: payrollEnd,
         status: 'DRAFT',
-        gross_total: grossCents / 100,
-        employee_deductions_total: 0,
-        employer_cost_total: 0,
-        net_total: grossCents / 100,
+        gross_total: grossTotal,
+        employee_deductions_total: deductionsTotal,
+        employer_cost_total: employerCostTotal,
+        net_total: netTotal,
       }).select('id,period_start,period_end,pay_date,status,gross_total,employee_deductions_total,employer_cost_total,net_total').single();
       if (runError) throw runError;
       if (!run) throw new Error('The payroll draft could not be created.');
 
-      const { error: itemsError } = await supabase.from('hr_payroll_items').insert(eligible.map(({ employee, grossCents: employeeGrossCents }) => ({
+      const { error: itemsError } = await supabase.from('hr_payroll_items').insert(eligible.map(({ employee, compensation: employeeCompensation, calculation }) => ({
         organization_id: organizationId,
         payroll_run_id: run.id,
         employee_id: employee.id,
-        gross_pay: employeeGrossCents / 100,
-        paye: 0,
-        employee_pension: 0,
-        nhf: 0,
+        gross_pay: calculation.grossPay,
+        paye: calculation.paye,
+        employee_pension: calculation.employeePension,
+        nhf: calculation.nhf,
         other_deductions: 0,
-        employer_pension: 0,
-        net_pay: employeeGrossCents / 100,
-        calculation_details: { basis: 'Configured gross base pay only; statutory deductions are not inferred.' },
+        employer_pension: calculation.employerPension,
+        net_pay: calculation.netPay,
+        calculation_details: {
+          basis: 'Monthly-equivalent estimate using the existing Stallo web payroll assumptions; verify statutory basis before approval.',
+          pay_frequency: employeeCompensation.pay_frequency,
+          pension_enrolled: employeeCompensation.pension_enrolled,
+          nhf_enrolled: employeeCompensation.nhf_enrolled,
+        },
       })));
       if (itemsError) {
         const { error: cleanupError } = await supabase.from('hr_payroll_runs').delete()
@@ -389,17 +502,17 @@ export default function PeopleHRScreen() {
       setPayrollRuns((runs) => [run as PayrollRun, ...runs.filter((item) => item.id !== run.id)].slice(0, 12));
       setPayrollItems((items) => [
         ...items.filter((item) => item.payroll_run_id !== run.id),
-        ...eligible.map(({ employee, grossCents: employeeGrossCents }) => ({
+        ...eligible.map(({ employee, calculation }) => ({
           payroll_run_id: run.id,
           employee_id: employee.id,
-          gross_pay: employeeGrossCents / 100,
-          net_pay: employeeGrossCents / 100,
+          gross_pay: calculation.grossPay,
+          net_pay: calculation.netPay,
         })),
       ]);
       const excludedCount = activeEmployees.length - eligible.length;
       Alert.alert(
         'Payroll draft prepared',
-        `${eligible.length} employee(s) included. Gross pay: ${money(grossCents / 100)}. No statutory deductions or employer costs were inferred.${excludedCount ? ` ${excludedCount} active employee(s) without configured gross pay were excluded.` : ''}`,
+        `${eligible.length} employee(s) included. Monthly-equivalent gross pay: ${money(grossTotal)}; employee deductions: ${money(deductionsTotal)}; employer pension: ${money(employerCostTotal)}; net pay: ${money(netTotal)}. This is an estimate, not a filing or disbursement.${excludedCount ? ` ${excludedCount} active employee(s) without configured gross pay were excluded.` : ''}`,
       );
     } catch (error) {
       console.error('Could not prepare payroll draft:', error);
@@ -415,8 +528,11 @@ export default function PeopleHRScreen() {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
       >
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={20} color={colors.text} /><Text style={styles.backText}>More</Text></Pressable>
-        <View style={styles.titleRow}><View style={styles.flex}><Text style={styles.title}>People & HR</Text><Text style={styles.subtitle}>Employee records, attendance, and leave management.</Text></View>{canManage && <Pressable onPress={openNewEmployee} style={styles.addButton}><Ionicons name="add" size={20} color={colors.onPrimary} /><Text style={styles.addText}>Add</Text></Pressable>}</View>
+        <AppBackButton accessibilityLabel="Back to More" onPress={() => router.back()} style={styles.back} iconSize={20} label="More" labelStyle={styles.backText} />
+        {!canView && !loading ? (
+          <View style={styles.note}><Text style={styles.noteText}>You need People & HR view permission to see employee records.</Text></View>
+        ) : <>
+        <View style={styles.titleRow}><View style={styles.flex}><Text style={styles.title}>People & HR</Text><Text style={styles.subtitle}>Employee records, attendance, and leave management.</Text></View>{canCreateEmployee && <Pressable onPress={openNewEmployee} style={styles.addButton}><Ionicons name="add" size={20} color={colors.onPrimary} /><Text style={styles.addText}>Add</Text></Pressable>}</View>
         <View style={styles.stats}>
           <Stat label="Employees" value={String(employees.length)} />
           <Stat label="Present today" value={String(presentToday)} />
@@ -449,10 +565,10 @@ export default function PeopleHRScreen() {
           return <View key={leave.id} style={styles.leaveCard}>
             <View style={styles.flex}><Text style={styles.rowTitle}>{employee ? `${employee.first_name} ${employee.last_name}` : 'Leave request'} · {leave.leave_type.toLowerCase()}</Text><Text style={styles.muted}>{leave.start_date} – {leave.end_date}{leave.reason ? ` · ${leave.reason}` : ''}</Text></View>
             <Text style={styles.status}>{leave.status}</Text>
-            {canManage && leave.status === 'PENDING' && <View style={styles.reviewActions}><Pressable disabled={busy} onPress={() => void reviewLeave(leave, 'APPROVED')} style={styles.approveButton}><Text style={styles.approveText}>Approve</Text></Pressable><Pressable disabled={busy} onPress={() => void reviewLeave(leave, 'DECLINED')} style={styles.declineButton}><Text style={styles.declineText}>Decline</Text></Pressable></View>}
+            {canManagePayroll && leave.status === 'PENDING' && <View style={styles.reviewActions}><Pressable disabled={busy} onPress={() => void reviewLeave(leave, 'APPROVED')} style={styles.approveButton}><Text style={styles.approveText}>Approve</Text></Pressable><Pressable disabled={busy} onPress={() => void reviewLeave(leave, 'DECLINED')} style={styles.declineButton}><Text style={styles.declineText}>Decline</Text></Pressable></View>}
           </View>;
         })}
-        {canManage && (
+        {canManagePayroll && (
           <View style={styles.payrollSection}>
             <View style={styles.sectionHeader}>
               <View style={styles.flex}>
@@ -466,7 +582,7 @@ export default function PeopleHRScreen() {
             <Field label="Period starts (YYYY-MM-DD)" value={payrollStart} onChangeText={setPayrollStart} />
             <Field label="Period ends (YYYY-MM-DD)" value={payrollEnd} onChangeText={setPayrollEnd} />
             <View style={styles.note}>
-              <Text style={styles.noteText}>Drafts use configured gross base pay only. No PAYE, pension, NHF, net-pay deductions, employer costs, statutory filings, or payroll disbursements are inferred.</Text>
+              <Text style={styles.noteText}>Draft estimates follow the existing Stallo web assumptions (2026 Nigerian PAYE bands, configured pension/NHF basis, monthly equivalent). Confirm each employee’s statutory basis before approval; this does not file or disburse payroll.</Text>
             </View>
             {payrollRuns.map((run) => (
               <View key={run.id} style={styles.payrollCard}>
@@ -485,6 +601,7 @@ export default function PeopleHRScreen() {
             {!payrollRuns.length && <Text style={styles.empty}>No payroll drafts yet. Add gross base pay to active employees, then prepare a period draft.</Text>}
           </View>
         )}
+        </>}
       </ScrollView>
 
       <Modal visible={employeeModal} transparent animationType="slide" onRequestClose={() => setEmployeeModal(false)}>
@@ -498,6 +615,17 @@ export default function PeopleHRScreen() {
           <Field label="Branch" value={draft.branch} onChangeText={(branch) => setDraft((current) => ({ ...current, branch }))} />
           <Field label="Hire date (YYYY-MM-DD)" value={draft.hireDate} onChangeText={(hireDate) => setDraft((current) => ({ ...current, hireDate }))} />
           <Field label="Gross base pay" value={draft.salary} onChangeText={(salary) => setDraft((current) => ({ ...current, salary }))} keyboardType="decimal-pad" />
+          {canManage && <>
+            <Text style={styles.formLabel}>Pay frequency</Text><ChoiceRow values={['MONTHLY', 'WEEKLY', 'BIWEEKLY']} selected={draft.payFrequency} onSelect={(payFrequency) => setDraft((current) => ({ ...current, payFrequency }))} />
+            <View style={styles.enrollmentRow}>
+              <View style={styles.flex}><Text style={styles.formLabel}>Pension contribution</Text><Text style={styles.muted}>Employee 8% / employer 10%</Text></View>
+              <Switch value={draft.pensionEnrolled} onValueChange={(pensionEnrolled) => setDraft((current) => ({ ...current, pensionEnrolled }))} trackColor={{ false: colors.border, true: colors.primary }} />
+            </View>
+            <View style={styles.enrollmentRow}>
+              <View style={styles.flex}><Text style={styles.formLabel}>NHF contribution</Text><Text style={styles.muted}>2.5% configured salary basis</Text></View>
+              <Switch value={draft.nhfEnrolled} onValueChange={(nhfEnrolled) => setDraft((current) => ({ ...current, nhfEnrolled }))} trackColor={{ false: colors.border, true: colors.primary }} />
+            </View>
+          </>}
           <Text style={styles.formLabel}>Employment type</Text><ChoiceRow values={employeeTypes} selected={draft.type} onSelect={(type) => setDraft((current) => ({ ...current, type }))} />
           <Text style={styles.formLabel}>Status</Text><ChoiceRow values={['ACTIVE', 'ON_LEAVE', 'INACTIVE']} selected={draft.status} onSelect={(status) => setDraft((current) => ({ ...current, status }))} />
           <Text style={styles.formLabel}>Link to team member</Text><ChoiceRow values={['', ...members.map((member) => member.id)]} labels={['Unlinked', ...members.map((member) => member.display_name || member.invited_email || 'Team member')]} selected={draft.memberId} onSelect={(memberId) => setDraft((current) => ({ ...current, memberId }))} />
@@ -546,7 +674,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, paddingBottom: 36, gap: 12 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 5 },
+  back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, marginBottom: 5, borderRadius: 12, backgroundColor: colors.primarySoft, paddingHorizontal: 10, paddingVertical: 7 },
   backText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
@@ -599,9 +727,10 @@ const styles = StyleSheet.create({
   input: { minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.backgroundSecondary, color: colors.text, paddingHorizontal: 10, fontSize: 13 },
   choices: { gap: 6, paddingVertical: 2 },
   choice: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
-  choiceSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  choiceSelected: { backgroundColor: colors.primary },
   choiceText: { color: colors.muted, fontSize: 10, fontWeight: '600' },
   choiceTextSelected: { color: colors.onPrimary },
+  enrollmentRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 5 },
   modalActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
   cancelButton: { minHeight: 42, flex: 1, justifyContent: 'center', alignItems: 'center', borderRadius: 11, backgroundColor: colors.backgroundSecondary },
   cancelText: { color: colors.text, fontSize: 12, fontWeight: '700' },

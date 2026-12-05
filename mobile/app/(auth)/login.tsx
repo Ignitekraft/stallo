@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, useColorScheme, View, type GestureResponderEvent } from 'react-native';
-import { AppIcon as Ionicons } from '../../src/AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from '../../src/AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from '../../src/Typography';
 import { Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect, Stop } from 'react-native-svg';
 import { useAuth } from '../../src/auth';
 import { supabase } from '../../src/supabase';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { friendlyErrorMessage } from '../../src/errorHandling';
 
 const welcomeSlides = [
@@ -98,6 +98,7 @@ const welcomeTheme = {
 };
 
 function WelcomeIllustration({ slideIndex, isDark }: { slideIndex: number; isDark: boolean }) {
+  const iconTileColors = useIconTileColors();
   const palette = isDark ? welcomeTheme.dark : welcomeTheme.light;
   return (
     <View style={[styles.artworkBackground, { backgroundColor: palette.canvas }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -108,7 +109,7 @@ function WelcomeIllustration({ slideIndex, isDark }: { slideIndex: number; isDar
         <>
           <View style={[styles.scenePanel, styles.salesPanel, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}>
             <View style={styles.sceneHeading}>
-              <View style={styles.sceneIcon}><Ionicons name="bar-chart" size={18} color="#062A26" /></View>
+              <View style={[styles.sceneIcon, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="bar-chart" size={18} color={iconTileColors.foreground('#062A26')} /></View>
               <View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>TODAY’S SALES</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>Your business at a glance</Text></View>
               <View style={styles.sceneLiveDot} />
             </View>
@@ -116,43 +117,43 @@ function WelcomeIllustration({ slideIndex, isDark }: { slideIndex: number; isDar
             <View style={styles.sceneChart}>{[24,38,31,53,40,67,48,88,60,100,72,86].map((height,index)=><View key={index} style={[styles.sceneBar,{height:`${height}%`,backgroundColor:index===9?palette.chartBarActive:palette.chartBar}]}/>)}</View>
             <View style={styles.sceneChartLabels}><Text style={[styles.sceneTiny, { color: palette.secondary }]}>MON</Text><Text style={[styles.sceneTiny, { color: palette.secondary }]}>TUE</Text><Text style={[styles.sceneTiny, { color: palette.secondary }]}>WED</Text><Text style={[styles.sceneTiny, { color: palette.secondary }]}>THU</Text><Text style={[styles.sceneTiny, { color: palette.secondary }]}>FRI</Text><Text style={[styles.sceneTiny, { color: palette.secondary }]}>SAT</Text><Text style={[styles.sceneTiny, { color: palette.secondary }]}>SUN</Text></View>
           </View>
-          <View style={[styles.floatBadge,styles.salesBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={styles.floatIcon}><Ionicons name="checkmark" size={13} color="#062A26"/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>SALE COMPLETE</Text><Text style={[styles.floatValue, { color: palette.text }]}>₦12,500</Text></View></View>
+          <View style={[styles.floatBadge,styles.salesBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="checkmark" size={13} color={iconTileColors.foreground('#062A26')}/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>SALE COMPLETE</Text><Text style={[styles.floatValue, { color: palette.text }]}>₦12,500</Text></View></View>
         </>
       )}
       {slideIndex === 1 && (
         <>
           <View style={[styles.scenePanel,styles.inventoryPanel, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}>
-            <View style={styles.sceneHeading}><View style={[styles.sceneIcon,styles.sceneIconSoft, { backgroundColor: palette.surfaceSoft }]}><Ionicons name="cube-outline" size={18} color={palette.highlight}/></View><View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>INVENTORY</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>Your products, in sync</Text></View><Text style={[styles.inventoryCount, { color: palette.highlight }]}>128</Text></View>
+            <View style={styles.sceneHeading}><View style={[styles.sceneIcon,styles.sceneIconSoft, { backgroundColor: iconTileColors.background(palette.surfaceSoft) }]}><Ionicons name="cube-outline" size={18} color={iconTileColors.foreground(palette.highlight)}/></View><View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>INVENTORY</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>Your products, in sync</Text></View><Text style={[styles.inventoryCount, { color: palette.highlight }]}>128</Text></View>
             <View style={styles.inventoryRows}>
               {[
                 {name:'Everyday essentials',stock:'24 in stock',icon:'bag-outline' as const},
                 {name:'Fresh arrivals',stock:'18 in stock',icon:'cube-outline' as const},
                 {name:'Restock reminder',stock:'Low stock',icon:'time-outline' as const},
-              ].map((item,index)=><View key={item.name} style={[styles.inventoryRow, { borderTopColor: palette.rowBorder }]}><View style={[styles.inventoryItemIcon,index===2&&styles.inventoryWarningIcon, { backgroundColor: index===2 ? palette.warningSurface : palette.surfaceSoft }]}><Ionicons name={item.icon} size={15} color={index===2?'#C88720':palette.highlight}/></View><View style={styles.inventoryRowCopy}><Text style={[styles.inventoryName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.inventoryMeta, { color: palette.secondary }]}>{item.stock}</Text></View><Ionicons name="chevron-forward" size={14} color={palette.tertiary}/></View>)}
+              ].map((item,index)=><View key={item.name} style={[styles.inventoryRow, { borderTopColor: palette.rowBorder }]}><View style={[styles.inventoryItemIcon,index===2&&styles.inventoryWarningIcon, { backgroundColor: index===2 ? palette.warningSurface : iconTileColors.background(palette.surfaceSoft) }]}><Ionicons name={item.icon} size={15} color={index===2?'#C88720':iconTileColors.foreground(palette.highlight)}/></View><View style={styles.inventoryRowCopy}><Text style={[styles.inventoryName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.inventoryMeta, { color: palette.secondary }]}>{item.stock}</Text></View><Ionicons name="chevron-forward" size={14} color={palette.tertiary}/></View>)}
             </View>
           </View>
-          <View style={[styles.floatBadge,styles.inventoryBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon,styles.inventoryFloatIcon]}><Ionicons name="checkmark" size={13} color="#062A26"/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>STOCK STATUS</Text><Text style={[styles.floatValue, { color: palette.text }]}>Looking good</Text></View></View>
+          <View style={[styles.floatBadge,styles.inventoryBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon,styles.inventoryFloatIcon, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="checkmark" size={13} color={iconTileColors.foreground('#062A26')}/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>STOCK STATUS</Text><Text style={[styles.floatValue, { color: palette.text }]}>Looking good</Text></View></View>
         </>
       )}
       {slideIndex === 2 && (
         <>
           <View style={[styles.scenePanel,styles.walletPanel, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}>
-            <View style={styles.sceneHeading}><View style={styles.sceneIcon}><Ionicons name="wallet-outline" size={18} color="#062A26"/></View><View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>BUSINESS WALLET</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>Available balance</Text></View><Ionicons name="ellipsis-horizontal" size={19} color={palette.tertiary}/></View>
+            <View style={styles.sceneHeading}><View style={[styles.sceneIcon, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="wallet-outline" size={18} color={iconTileColors.foreground('#062A26')}/></View><View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>BUSINESS WALLET</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>Available balance</Text></View><Ionicons name="ellipsis-horizontal" size={19} color={palette.tertiary}/></View>
             <Text style={[styles.walletAmount, { color: palette.text }]}>₦847,200</Text>
             <View style={[styles.walletRule, { backgroundColor: palette.surfaceBorder }]}/>
-            <View style={styles.walletActivity}><View style={[styles.walletActivityIcon, { backgroundColor: palette.surfaceSoft }]}><Ionicons name="arrow-down" size={14} color={palette.highlight}/></View><View style={styles.walletActivityCopy}><Text style={[styles.inventoryName, { color: palette.text }]}>Today’s sales</Text><Text style={[styles.inventoryMeta, { color: palette.secondary }]}>Added to your wallet</Text></View><Text style={[styles.walletCredit, { color: palette.highlight }]}>+₦32,500</Text></View>
+            <View style={styles.walletActivity}><View style={[styles.walletActivityIcon, { backgroundColor: iconTileColors.background(palette.surfaceSoft) }]}><Ionicons name="arrow-down" size={14} color={iconTileColors.foreground(palette.highlight)}/></View><View style={styles.walletActivityCopy}><Text style={[styles.inventoryName, { color: palette.text }]}>Today’s sales</Text><Text style={[styles.inventoryMeta, { color: palette.secondary }]}>Added to your wallet</Text></View><Text style={[styles.walletCredit, { color: palette.highlight }]}>+₦32,500</Text></View>
           </View>
-          <View style={[styles.floatBadge,styles.walletBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon,styles.walletFloatIcon]}><Ionicons name="shield-checkmark" size={13} color="#062A26"/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>WALLET ACTIVITY</Text><Text style={[styles.floatValue, { color: palette.text }]}>Clear and secure</Text></View></View>
+          <View style={[styles.floatBadge,styles.walletBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon,styles.walletFloatIcon, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="shield-checkmark" size={13} color={iconTileColors.foreground('#062A26')}/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>WALLET ACTIVITY</Text><Text style={[styles.floatValue, { color: palette.text }]}>Clear and secure</Text></View></View>
         </>
       )}
       {slideIndex === 3 && (
         <>
           <View style={[styles.scenePanel,styles.overviewPanel, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}>
-            <View style={styles.sceneHeading}><View style={styles.sceneIcon}><Ionicons name="analytics-outline" size={18} color="#062A26"/></View><View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>BUSINESS OVERVIEW</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>A clearer way to move forward</Text></View></View>
+            <View style={styles.sceneHeading}><View style={[styles.sceneIcon, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="analytics-outline" size={18} color={iconTileColors.foreground('#062A26')}/></View><View style={styles.sceneHeadingCopy}><Text style={[styles.sceneEyebrow, { color: palette.heading }]}>BUSINESS OVERVIEW</Text><Text style={[styles.sceneSubcopy, { color: palette.secondary }]}>A clearer way to move forward</Text></View></View>
             <View style={styles.overviewMetrics}><View style={styles.overviewMetric}><Text style={[styles.overviewMetricLabel, { color: palette.secondary }]}>ORDERS</Text><Text style={[styles.overviewMetricValue, { color: palette.text }]}>36</Text><Text style={[styles.overviewMetricChange, { color: palette.highlight }]}>↑ 8 this week</Text></View><View style={[styles.overviewDivider, { backgroundColor: palette.surfaceBorder }]}/><View style={styles.overviewMetric}><Text style={[styles.overviewMetricLabel, { color: palette.secondary }]}>GROSS PROFIT</Text><Text style={[styles.overviewMetricValue, { color: palette.text }]}>₦96k</Text><Text style={[styles.overviewMetricChange, { color: palette.highlight }]}>↑ 12.8%</Text></View></View>
             <View style={styles.overviewFooter}><Ionicons name="checkmark-circle" size={15} color={palette.highlight}/><Text style={[styles.overviewFooterText, { color: palette.secondary }]}>Everything you need, together.</Text></View>
           </View>
-          <View style={[styles.floatBadge,styles.overviewBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon,styles.overviewFloatIcon]}><Ionicons name="trending-up" size={13} color="#062A26"/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>YOUR NEXT CHAPTER</Text><Text style={[styles.floatValue, { color: palette.text }]}>Starts here</Text></View></View>
+          <View style={[styles.floatBadge,styles.overviewBadge, { backgroundColor: palette.surface, borderColor: palette.surfaceBorder }]}><View style={[styles.floatIcon,styles.overviewFloatIcon, { backgroundColor: iconTileColors.background('#D8C39A') }]}><Ionicons name="trending-up" size={13} color={iconTileColors.foreground('#062A26')}/></View><View><Text style={[styles.floatEyebrow, { color: palette.secondary }]}>YOUR NEXT CHAPTER</Text><Text style={[styles.floatValue, { color: palette.text }]}>Starts here</Text></View></View>
         </>
       )}
       <Svg style={StyleSheet.absoluteFillObject} pointerEvents="none">
@@ -336,10 +337,7 @@ export default function LoginScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          <Pressable accessibilityRole="button" onPress={() => setMode('welcome')} style={styles.backToWelcome}>
-            <Ionicons name="chevron-back" size={18} color={colors.muted} />
-            <Text style={styles.backToWelcomeText}>Back</Text>
-          </Pressable>
+          <AppBackButton accessibilityLabel="Back to welcome" onPress={() => setMode('welcome')} style={styles.backToWelcome} iconSize={18} label="Back" labelStyle={styles.backToWelcomeText} />
           <View style={styles.brand}>
             <Image
               source={isDark ? require('../../assets/stallo-teal-mark.png') : require('../../assets/stallo-dark-mark.png')}
@@ -473,13 +471,13 @@ const styles = StyleSheet.create({
   welcomeTitle:{maxWidth:360,fontSize:34,fontWeight:'700',lineHeight:39,letterSpacing:-1},
   welcomeSubtitle:{maxWidth:360,fontSize:14,lineHeight:21},
   welcomeActions:{gap:10},
-  createAccountButton:{height:55,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9,borderRadius:15,backgroundColor:colors.primary},
+  createAccountButton: {height:55,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:9,borderRadius:15,backgroundColor:colors.primary},
   createAccountText:{color:colors.onPrimary,fontSize:15,fontWeight:'700'},
   loginButton:{height:52,alignItems:'center',justifyContent:'center',borderRadius:15,borderWidth:1},
   loginButtonText:{fontSize:14,fontWeight:'600'},
   welcomeTrust:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,marginTop:3},
   welcomeTrustText:{fontSize:10},
-  backToWelcome:{flexDirection:'row',alignItems:'center',alignSelf:'flex-start',gap:2,marginBottom:12},
+  backToWelcome:{flexDirection:'row',alignItems:'center',alignSelf:'flex-start',gap:2,marginBottom:12,borderRadius:12,backgroundColor:colors.primarySoft,paddingHorizontal:9,paddingVertical:7},
   backToWelcomeText:{color:colors.muted,fontSize:12,fontWeight:'500'},
   container:{flex:1},
   scrollContent:{flexGrow:1,justifyContent:'center',paddingHorizontal:24,paddingVertical:30},
@@ -498,7 +496,7 @@ const styles = StyleSheet.create({
   input:{height:52,borderRadius:14,borderWidth:1,borderColor:colors.border,paddingHorizontal:14,fontSize:15,fontWeight:'400',color:colors.text,backgroundColor:colors.card},
   passwordField:{position:'relative',justifyContent:'center'},
   passwordToggle:{position:'absolute',right:0,width:48,height:52,alignItems:'center',justifyContent:'center'},
-  button:{height:54,borderRadius:15,backgroundColor:colors.primary,alignItems:'center',justifyContent:'center',marginTop:22},
+  button: {height:54,borderRadius:15,backgroundColor:colors.primary,alignItems:'center',justifyContent:'center',marginTop:22},
   pressed:{opacity:.82},
   buttonText:{color:colors.onPrimary,fontSize:15,fontWeight:'600'},
   link:{alignItems:'center',paddingVertical:16},

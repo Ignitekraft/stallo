@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
 import { colors } from './theme';
 import { supabase } from './supabase';
@@ -117,7 +117,7 @@ export default function SyncDashboardScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
         ListHeaderComponent={
           <View>
-            <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={20} color={colors.text} /><Text style={styles.backText}>More</Text></Pressable>
+            <AppBackButton accessibilityLabel="Back to More" onPress={() => router.back()} style={styles.back} iconSize={20} label="More" labelStyle={styles.backText} />
             <Text style={styles.title}>Sync activity</Text>
             <Text style={styles.subtitle}>Review website, CSV import, and webhook sync attempts.</Text>
             <View style={styles.stats}>
@@ -163,7 +163,7 @@ function Stat({ label, value, tone = 'default' }: { label: string; value: number
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, paddingBottom: 36, gap: 10 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
+  back: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 8, marginBottom: 16, borderRadius: 12, backgroundColor: colors.primarySoft, paddingHorizontal: 10, paddingVertical: 7 },
   backText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   title: { color: colors.text, fontSize: 25, fontWeight: '800' },
   subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 4, marginBottom: 12 },
@@ -174,7 +174,7 @@ const styles = StyleSheet.create({
   search: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, color: colors.text, paddingHorizontal: 13, minHeight: 44 },
   filters: { gap: 8, paddingVertical: 11 },
   filter: { borderWidth: 1, borderColor: colors.border, borderRadius: 18, paddingHorizontal: 11, paddingVertical: 8 },
-  filterSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterSelected: { backgroundColor: colors.primary },
   filterText: { color: colors.muted, fontSize: 11, fontWeight: '600' },
   filterTextSelected: { color: colors.onPrimary },
   card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 15, padding: 13, gap: 9 },

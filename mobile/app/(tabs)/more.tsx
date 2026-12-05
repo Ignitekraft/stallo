@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuth } from '../../src/auth';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { getNativeWorkspace } from '../../src/workspace';
 import { AppIcon } from '../../src/AppIcon';
 import { AppText as Text } from '../../src/Typography';
@@ -13,30 +13,28 @@ import { friendlyErrorMessage } from '../../src/errorHandling';
 
 const items = [
   { icon: 'cube', title: 'Catalog', description: 'Products and stock', route: '/(tabs)/products' },
-  { icon: 'wallet', title: 'Subscription', description: 'Plans, limits, and billing', route: '/subscription' },
-  { icon: 'document-text', title: 'Import products', description: 'Upload a CSV catalogue', route: '/import-products' },
-  { icon: 'people', title: 'Team', description: 'Workspace access', route: '/workspace/team' },
-  { icon: 'people-outline', title: 'People & HR', description: 'Employees, attendance, and leave', route: '/workspace/people-hr' },
-  { icon: 'settings', title: 'Settings', description: 'Business preferences', route: '/workspace/settings' },
   { icon: 'person-add', title: 'Customers', description: 'Accounts and balances', route: '/workspace/customers' },
+  { icon: 'cube', title: 'Inventory', description: 'Current stock levels', route: '/workspace/inventory' },
   { icon: 'wallet', title: 'Receivables', description: 'Credit sales and payments', route: '/workspace/debtors' },
-  { icon: 'calculator', title: 'Accounting', description: 'Ledgers and transactions', route: '/workspace/accounting' },
-  { icon: 'analytics-outline', title: 'Financial dashboard', description: 'Settlements and reconciliation', route: '/workspace/financials' },
   { icon: 'today', title: 'End of day', description: 'Cash sessions and closeout', route: '/workspace/eod' },
+  { icon: 'calculator', title: 'Accounting', description: 'Ledgers and transactions', route: '/workspace/accounting' },
+  { icon: 'document-text', title: 'Import products', description: 'Upload a CSV catalogue', route: '/import-products' },
+  { icon: 'checkmark-circle', title: 'Stock take', description: 'Reconcile physical counts', route: '/workspace/stock-take' },
+  { icon: 'bar-chart', title: 'Profitability', description: 'Product margins and 30-day sales', route: '/workspace/profit' },
   { icon: 'construct', title: 'Services', description: 'Service catalog and pricing', route: '/workspace/services' },
   { icon: 'calendar', title: 'Bookings', description: 'Appointments', route: '/workspace/bookings' },
   { icon: 'construct', title: 'Jobs', description: 'Service delivery work queue', route: '/workspace/jobs' },
   { icon: 'document-text', title: 'Service invoices', description: 'Billing and payment follow-up', route: '/workspace/service-invoices' },
-  { icon: 'refresh', title: 'Sync activity', description: 'Integration attempts and recovery', route: '/workspace/sync' },
-  { icon: 'construct', title: 'Website integration', description: 'Connect and sync your storefront', route: '/workspace/website-integration' },
-  { icon: 'bag-outline', title: 'Online store', description: 'Customize and publish your Stallo storefront', route: '/workspace/storefront' },
-  { icon: 'cube', title: 'Inventory', description: 'Current stock levels', route: '/workspace/inventory' },
-  { icon: 'checkmark-circle', title: 'Stock take', description: 'Reconcile physical counts', route: '/workspace/stock-take' },
-  { icon: 'analytics-outline', title: 'Dead stock', description: 'Slow-moving stock and tied-up capital', route: '/workspace/dead-stock' },
-  { icon: 'document-text', title: 'Price history', description: 'Recorded product price and cost changes', route: '/workspace/price-history' },
   { icon: 'wallet', title: 'Budgets', description: 'Budget envelopes', route: '/workspace/budgets' },
-  { icon: 'document-text', title: 'Audit trail', description: 'Workspace activity', route: '/workspace/audit' },
-  { icon: 'bar-chart', title: 'Profitability', description: 'Product revenue', route: '/workspace/profit' },
+  { icon: 'analytics-outline', title: 'Dead stock', description: 'Slow-moving stock and tied-up capital', route: '/workspace/dead-stock' },
+  { icon: 'document-text', title: 'Price history', description: 'Product price and cost changes', route: '/workspace/price-history' },
+  { icon: 'document-text', title: 'Audit trail', description: 'Inventory movements and adjustments', route: '/workspace/audit' },
+  { icon: 'bag-outline', title: 'Online store', description: 'Customize and publish your Stallo storefront', route: '/workspace/storefront' },
+  { icon: 'construct', title: 'Website integration', description: 'Connect and sync your storefront', route: '/workspace/website-integration' },
+  { icon: 'people', title: 'Team', description: 'Workspace access', route: '/workspace/team' },
+  { icon: 'people-outline', title: 'People & HR', description: 'Employees, attendance, and leave', route: '/workspace/people-hr' },
+  { icon: 'wallet', title: 'Subscription', description: 'Plans, limits, and billing', route: '/subscription' },
+  { icon: 'settings', title: 'Settings', description: 'Business preferences', route: '/workspace/settings' },
 ] as const;
 
 const socialIcons = [
@@ -47,6 +45,7 @@ const socialIcons = [
 ] as const;
 
 export default function MoreScreen() {
+  const iconTileColors = useIconTileColors();
   const { user, signOut } = useAuth();
   const [workspaceName, setWorkspaceName] = React.useState('USER');
   const [logoUrl, setLogoUrl] = React.useState<string | null>(null);
@@ -87,13 +86,17 @@ export default function MoreScreen() {
         <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Manage business</Text><Text style={styles.sectionMeta}>Tools and workspace controls</Text></View>
         {items.map((item) => (
           <Pressable key={item.title} style={styles.row} onPress={() => {
+            if (item.title === 'Catalog') {
+              router.push({ pathname: '/(tabs)/products', params: { returnTo: 'more' } });
+              return;
+            }
             if (item.title === 'Import products') {
               router.push('/import-products');
               return;
             }
             router.push(item.route);
           }}>
-            <View style={styles.rowIcon}><AppIcon name={item.icon} size={21} color={colors.primaryForeground} /></View>
+            <View style={[styles.rowIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><AppIcon name={item.icon} size={21} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.rowTitle}>{item.title}</Text>
               <Text style={styles.rowDescription}>{item.description}</Text>
@@ -107,11 +110,11 @@ export default function MoreScreen() {
             {socialIcons.map((social, index) => (
               <View
                 key={`${social.label}-${index}`}
-                style={styles.socialIcon}
+                style={[styles.socialIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}
                 accessible
                 accessibilityLabel={social.label}
               >
-                <Ionicons name={social.name} size={20} color={colors.primaryForeground} />
+                <Ionicons name={social.name} size={20} color={iconTileColors.foreground(colors.primaryForeground)} />
               </View>
             ))}
           </View>

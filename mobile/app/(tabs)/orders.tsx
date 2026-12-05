@@ -1,12 +1,12 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { AppIcon as Ionicons } from '../../src/AppIcon';
 import { supabase } from '../../src/supabase';
 import { useAuth } from '../../src/auth';
 import { getNativeWorkspace } from '../../src/workspace';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { LoadingState } from '../../src/LoadingState';
 import { AppText as Text, AppTextInput as TextInput } from '../../src/Typography';
 import { friendlyErrorMessage } from '../../src/errorHandling';
@@ -76,6 +76,8 @@ function periodStart(period: PeriodFilter) {
 }
 
 export default function OrdersScreen() {
+  const iconTileColors = useIconTileColors();
+  const isDark = useColorScheme() === 'dark';
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [currency, setCurrency] = useState('₦');
@@ -176,6 +178,17 @@ export default function OrdersScreen() {
       Alert.alert(`Paid ${label} is locked`, `Paid ${label}s cannot be edited here because financial records are already posted.`);
       return;
     }
+    if (order.status === 'DEBT') {
+      Alert.alert(
+        'Settle this credit sale in Receivables',
+        'Record the payment there so the customer balance and payment history stay accurate.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Receivables', onPress: () => router.push('/workspace/debtors') },
+        ],
+      );
+      return;
+    }
     setSelected(order);
     setEditStatus(order.status || 'PENDING');
     setEditPayment(order.payment_method || 'CASH');
@@ -184,6 +197,17 @@ export default function OrdersScreen() {
 
   const saveOrder = async () => {
     if (!organizationId || !selected || saving) return;
+    if (selected.status === 'DEBT' && editStatus === 'PAID') {
+      Alert.alert(
+        'Settle this credit sale in Receivables',
+        'Record the payment there so the customer balance and payment history stay accurate.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Receivables', onPress: () => { closeDetails(); router.push('/workspace/debtors'); } },
+        ],
+      );
+      return;
+    }
     setSaving(true);
     try {
       let updated: Order;
@@ -281,6 +305,11 @@ export default function OrdersScreen() {
     setLines([]);
   };
 
+  const openReceivables = () => {
+    closeDetails();
+    router.push('/workspace/debtors');
+  };
+
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
@@ -307,7 +336,7 @@ export default function OrdersScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={filtered.length ? styles.list : styles.emptyList}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primaryForeground} />}
-          ListEmptyComponent={<View style={styles.empty}><View style={styles.emptyIcon}><Ionicons name="receipt-outline" size={24} color={colors.primaryForeground} /></View><Text style={styles.emptyTitle}>{query||statusFilter!=='ALL'||periodFilter!=='all'?'No matching records':'No sales or orders yet'}</Text><Text style={styles.emptyText}>Sales from the POS and connected channels will appear here.</Text></View>}
+          ListEmptyComponent={<View style={styles.empty}><View style={[styles.emptyIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="receipt-outline" size={24} color={iconTileColors.foreground(colors.primaryForeground)} /></View><Text style={styles.emptyTitle}>{query||statusFilter!=='ALL'||periodFilter!=='all'?'No matching records':'No sales or orders yet'}</Text><Text style={styles.emptyText}>Sales from the POS and connected channels will appear here.</Text></View>}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => void openDetails(item)}
@@ -316,15 +345,17 @@ export default function OrdersScreen() {
               accessibilityHint={`Tap for ${recordLabel(item)} details or press and hold to edit`}
               style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
             >
-              <View style={styles.orderIcon}><Ionicons name="receipt-outline" size={18} color={colors.primaryForeground} /></View>
+              <View style={[styles.orderIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="receipt-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
               <View style={styles.orderInfo}>
                 <Text style={styles.orderNo} numberOfLines={1}>{item.reference_id || `${recordLabel(item) === 'sale' ? 'Sale' : 'Order'} ${item.id.slice(0, 8)}`}</Text>
                 <Text style={styles.meta} numberOfLines={1}>{customerName(item.customer) || 'Walk-in customer'} · {dateLabel(item.created_at)}</Text>
-                <View style={styles.badges}><Text style={[styles.status, item.status === 'PAID' && styles.statusPaid]}>{item.status}</Text><Text style={styles.payment}>{item.payment_method || 'Payment pending'}</Text></View>
+                <View style={styles.badges}><Text style={[styles.status, item.status === 'PAID' && (isDark ? styles.statusPaid : styles.statusPaidLight)]}>{item.status}</Text><Text style={styles.payment}>{item.payment_method || 'Payment pending'}</Text></View>
               </View>
               <View style={styles.rowActions}>
                 <Text style={styles.amount}>{amount(item.total_amount, currency)}</Text>
-                {item.status !== 'PAID' && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${recordLabel(item)} ${item.reference_id ?? item.id.slice(0, 8)}`} onPress={() => beginEdit(item)} hitSlop={8} style={styles.editButton}><Ionicons name="create-outline" size={18} color={colors.primaryForeground} /></Pressable>}
+                {item.status === 'DEBT'
+                  ? <Pressable accessibilityRole="button" accessibilityLabel={`Open receivables for ${item.reference_id ?? item.id.slice(0, 8)}`} onPress={openReceivables} hitSlop={8} style={[styles.editButton, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="wallet-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>
+                  : item.status !== 'PAID' && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${recordLabel(item)} ${item.reference_id ?? item.id.slice(0, 8)}`} onPress={() => beginEdit(item)} hitSlop={8} style={[styles.editButton, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="create-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
               </View>
             </Pressable>
           )}
@@ -338,13 +369,14 @@ export default function OrdersScreen() {
               <View style={styles.sheetHandle} />
               <View style={styles.sheetHeader}>
                 <View style={{ flex: 1 }}><Text style={styles.sheetTitle}>{editing ? `Edit ${recordLabel(selected)}` : `${recordLabel(selected)[0].toUpperCase()}${recordLabel(selected).slice(1)} details`}</Text><Text style={styles.sheetSubtitle}>{selected.reference_id || selected.id.slice(0, 8)}</Text></View>
-                {!editing && selected.status !== 'PAID' && <Pressable onPress={() => beginEdit(selected)} style={styles.sheetEdit}><Ionicons name="create-outline" size={18} color={colors.primaryForeground} /><Text style={styles.sheetEditText}>Edit</Text></Pressable>}
-                <Pressable onPress={closeDetails} accessibilityLabel="Close order details" style={styles.close}><Ionicons name="close" size={20} color={colors.muted} /></Pressable>
+                {!editing && selected.status === 'DEBT' && <Pressable onPress={openReceivables} style={styles.sheetEdit}><Ionicons name="wallet-outline" size={18} color={colors.primaryForeground} /><Text style={styles.sheetEditText}>Receivables</Text></Pressable>}
+                {!editing && selected.status !== 'PAID' && selected.status !== 'DEBT' && <Pressable onPress={() => beginEdit(selected)} style={styles.sheetEdit}><Ionicons name="create-outline" size={18} color={colors.primaryForeground} /><Text style={styles.sheetEditText}>Edit</Text></Pressable>}
+                <Pressable onPress={closeDetails} accessibilityLabel="Close order details" style={[styles.close, { backgroundColor: iconTileColors.background(colors.card) }]}><Ionicons name="close" size={20} color={iconTileColors.foreground(colors.muted)} /></Pressable>
               </View>
               {editing ? (
                 <ScrollView contentContainerStyle={styles.editContent}>
                   <Text style={styles.fieldLabel}>{recordLabel(selected).replace(/^./, (letter) => letter.toUpperCase())} status</Text>
-                  <View style={styles.options}>{statuses.map((status) => <Option key={status} label={status} selected={editStatus === status} onPress={() => setEditStatus(status)} />)}</View>
+                  <View style={styles.options}>{statuses.filter((status) => status !== 'PAID' || selected.status === 'PENDING').map((status) => <Option key={status} label={status} selected={editStatus === status} onPress={() => setEditStatus(status)} />)}</View>
                   <Text style={styles.fieldLabel}>Payment method</Text>
                   <View style={styles.options}>{paymentMethods.map((method) => <Option key={method} label={method} selected={editPayment === method} onPress={() => setEditPayment(method)} />)}</View>
                   <View style={styles.actions}>
@@ -419,6 +451,7 @@ const styles = StyleSheet.create({
   badges: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
   status: { color: colors.warning, backgroundColor: colors.warningSoft, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden', fontSize: 9, fontWeight: '700' },
   statusPaid: { color: colors.success, backgroundColor: colors.successSoft },
+  statusPaidLight: { color: colors.primary, backgroundColor: colors.brandSurfaceSecondary },
   payment: { color: colors.muted, fontSize: 9 },
   rowActions: { alignItems: 'flex-end', gap: 7 },
   amount: { color: colors.text, fontSize: 12, fontWeight: '700' },

@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppIcon as Ionicons } from '../src/AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from '../src/AppIcon';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/auth';
 import { LoadingState } from '../src/LoadingState';
 import { TransactionSuccessModal, type TransactionReceipt } from '../src/TransactionSuccessModal';
 import { supabase } from '../src/supabase';
 import { getNativeWorkspace } from '../src/workspace';
-import { colors } from '../src/theme';
+import { colors, useIconTileColors } from '../src/theme';
 import { walletTransactionReceipt, walletTransactionTitle, type WalletTransaction } from '../src/walletTransactions';
 import { AppText as Text } from '../src/Typography';
 import { friendlyErrorMessage } from '../src/errorHandling';
@@ -59,8 +59,10 @@ function transactionStatusColor(status: string) {
 }
 
 export default function TransactionHistoryScreen() {
+  const iconTileColors = useIconTileColors();
   const router = useRouter();
   const { user } = useAuth();
+  const isDark = useColorScheme() === 'dark';
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [businessName, setBusinessName] = useState('Stallo');
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -227,15 +229,7 @@ export default function TransactionHistoryScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to wallet"
-          onPress={() => router.back()}
-          hitSlop={8}
-          style={styles.backButton}
-        >
-          <Ionicons name="chevron-back" size={22} color={colors.text} />
-        </Pressable>
+        <AppBackButton accessibilityLabel="Back to wallet" onPress={() => router.back()} hitSlop={8} style={styles.backButton} />
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Transaction history</Text>
           <Text style={styles.subtitle}>All wallet activity</Text>
@@ -294,19 +288,19 @@ export default function TransactionHistoryScreen() {
             accessibilityRole="button"
             accessibilityLabel={`View ${walletTransactionTitle(item)} receipt`}
             onPress={() => selectReceipt(item)}
-            style={styles.transaction}
+            style={[styles.transaction, !isDark && styles.lightCardBorder]}
           >
-            <View style={styles.transactionIcon}>
+            <View style={[styles.transactionIcon, item.direction === 'CREDIT' ? styles.inboundIcon : styles.outboundIcon, item.direction === 'DEBIT' && { backgroundColor: iconTileColors.background(colors.dangerSoft) }]}>
               <Ionicons
                 name={item.direction === 'CREDIT' ? 'arrow-down' : 'arrow-up'}
                 size={17}
-                color={item.direction === 'CREDIT' ? colors.success : colors.danger}
+                color={iconTileColors.foreground(item.direction === 'CREDIT' ? colors.primary : colors.danger)}
               />
             </View>
             <View style={styles.transactionCopy}>
               <Text style={styles.transactionTitle}>{walletTransactionTitle(item)}</Text>
               <Text style={styles.transactionDate}>{new Date(item.created_at).toLocaleString()}</Text>
-              <Text style={[styles.status, { color: transactionStatusColor(item.status) }]}>{item.status.toLowerCase()}</Text>
+              <Text style={[styles.status, { color: transactionStatusColor(item.status) }, item.status === 'SUCCEEDED' && !isDark && styles.statusSucceededLight]}>{item.status.toLowerCase()}</Text>
             </View>
             <View style={styles.transactionTrailing}>
               <Text style={[styles.amount, item.direction === 'CREDIT' ? styles.credit : styles.debit]}>
@@ -342,11 +336,15 @@ const styles = StyleSheet.create({
   filterTextActive: { color: colors.primaryForeground },
   list: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 24 },
   transaction: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 15, backgroundColor: colors.card, paddingHorizontal: 12, marginBottom: 8 },
+  lightCardBorder: { borderColor: 'rgba(0, 0, 0, 0.072)' },
   transactionIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   transactionCopy: { flex: 1, gap: 3 },
-  transactionTitle: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  transactionTitle: { color: colors.text, fontSize: 12, fontWeight: '600' },
   transactionDate: { color: colors.muted, fontSize: 9 },
   status: { fontSize: 9, fontWeight: '600', textTransform: 'capitalize' },
+  inboundIcon: { backgroundColor: colors.brandSurfaceSecondary },
+  outboundIcon: { backgroundColor: colors.dangerSoft },
+  statusSucceededLight: { alignSelf: 'flex-start', color: colors.primary, backgroundColor: colors.brandSurfaceSecondary, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
   transactionTrailing: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   amount: { fontSize: 11, fontWeight: '700' },
   credit: { color: colors.success },

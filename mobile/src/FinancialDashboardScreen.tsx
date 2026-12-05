@@ -460,7 +460,7 @@ function Empty({ text }: { text: string }) {
 function ActionButton({ label, icon, onPress, disabled = false, secondary = false }: { label: string; icon: AppIconName; onPress: () => void; disabled?: boolean; secondary?: boolean }) {
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, secondary && styles.buttonSecondary, disabled && styles.buttonDisabled]}>
-      <AppIcon name={icon} size={17} color={secondary ? colors.primary : colors.primaryForeground} />
+      <AppIcon name={icon} size={17} color={secondary ? colors.primaryForeground : colors.onPrimary} />
       <Text style={[styles.buttonText, secondary && styles.buttonTextSecondary]}>{label}</Text>
     </Pressable>
   );
@@ -489,16 +489,16 @@ const styles = StyleSheet.create({
   errorText: { color: colors.danger, fontSize: 12 },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   button: { minHeight: 42, borderRadius: 12, paddingHorizontal: 12, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  buttonSecondary: { backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primary },
+  buttonSecondary: { backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryBorder },
   buttonDisabled: { opacity: 0.55 },
-  buttonText: { color: colors.primaryForeground, fontSize: 12, fontWeight: '700' },
-  buttonTextSecondary: { color: colors.primary },
+  buttonText: { color: colors.onPrimary, fontSize: 12, fontWeight: '700' },
+  buttonTextSecondary: { color: colors.primaryForeground },
   inlineBusy: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   tabs: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 14, padding: 4, borderWidth: 1, borderColor: colors.border },
   tab: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   tabActive: { backgroundColor: colors.primary },
   tabText: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  tabTextActive: { color: colors.primaryForeground },
+  tabTextActive: { color: colors.onPrimary },
   metricGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   metric: { backgroundColor: colors.card, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: 13, gap: 5, flexGrow: 1, flexBasis: '45%' },
   metricValue: { color: colors.text, fontSize: 21, fontWeight: '700' },

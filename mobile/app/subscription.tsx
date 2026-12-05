@@ -3,8 +3,9 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } fro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { AppBackButton, AppIcon } from '../src/AppIcon';
 import { AppText as Text } from '../src/Typography';
-import { colors } from '../src/theme';
+import { colors, useIconTileColors } from '../src/theme';
 import { useAuth } from '../src/auth';
 import { getNativeWorkspace } from '../src/workspace';
 import { supabase } from '../src/supabase';
@@ -67,6 +68,7 @@ function formatDate(value: string | null) {
 }
 
 export default function SubscriptionScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const router = useRouter();
   const params = useLocalSearchParams<{ tx_ref?: string; transaction_id?: string }>();
@@ -275,25 +277,22 @@ export default function SubscriptionScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
+        <AppBackButton
           accessibilityLabel="Go back"
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/more')}
           style={styles.back}
-        >
-          <Ionicons name="chevron-back" size={22} color={colors.text} />
-        </Pressable>
+        />
         <Text style={styles.headerTitle}>Subscription</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Refresh subscription"
           disabled={refreshing || loading}
           onPress={() => void loadOverview(true)}
-          style={styles.refresh}
+          style={[styles.refresh, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}
         >
           {refreshing
-            ? <ActivityIndicator size="small" color={colors.primaryForeground} />
-            : <Ionicons name="refresh-outline" size={20} color={colors.primaryForeground} />}
+            ? <ActivityIndicator size="small" color={iconTileColors.foreground(colors.primaryForeground)} />
+            : <Ionicons name="refresh-outline" size={20} color={iconTileColors.foreground(colors.primaryForeground)} />}
         </Pressable>
       </View>
 
@@ -416,7 +415,7 @@ export default function SubscriptionScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10 },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
+  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   headerTitle: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '700' },
   refresh: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.primarySoft },
   content: { padding: 16, paddingBottom: 36, gap: 14 },
@@ -438,7 +437,7 @@ const styles = StyleSheet.create({
   activeBadgeText: { color: colors.success, fontSize: 11, fontWeight: '700' },
   tiers: { gap: 12 },
   tierCard: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 12 },
-  currentTierCard: { borderColor: colors.primaryForeground },
+  currentTierCard: { borderColor: colors.primaryBorder },
   tierHeading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   tierName: { color: colors.text, fontSize: 17, fontWeight: '700' },
   price: { color: colors.text, fontSize: 23, fontWeight: '700', marginTop: 5 },

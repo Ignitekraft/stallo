@@ -3,14 +3,15 @@ import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleShe
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as Crypto from 'expo-crypto';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
-import { colors } from './theme';
+import { colors, useIconTileColors } from './theme';
 import { supabase } from './supabase';
 import { useAuth } from './auth';
 import { getNativeWorkspace } from './workspace';
 import { hasNativePermission } from './access';
 import { friendlyErrorMessage } from './errorHandling';
+import { shareCsv } from './shareCsv';
 
 type Service = { id: string; name: string; price: number; duration_minutes: number };
 type Booking = {
@@ -25,29 +26,48 @@ type Booking = {
   services: { name: string } | null;
 };
 
-const sourceChannels = ['PHYSICAL_OFFICE', 'PHONE', 'WHATSAPP', 'WEBSITE'];
-const paymentMethods = ['CASH', 'CARD', 'TRANSFER', 'WALLET'];
-const statuses = ['booked', 'confirmed', 'in_progress', 'completed', 'cancelled'];
+const sourceChannels = ['PHYSICAL_OFFICE', 'ONLINE_BOOKING', 'WHATSAPP', 'FACEBOOK', 'INSTAGRAM', 'TIKTOK'];
+const paymentMethods = ['CASH', 'CARD', 'TRANSFER', 'NQR', 'CREDIT'];
+const statuses = ['booked', 'confirmed', 'completed', 'cancelled'];
+type BookingScope = 'all' | 'today' | 'upcoming' | 'needs_attention';
+
+const localDateKey = (value: Date) =>
+  `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+const isValidDate = (value: string) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return parsed.getUTCFullYear() === Number(match[1]) &&
+    parsed.getUTCMonth() === Number(match[2]) - 1 &&
+    parsed.getUTCDate() === Number(match[3]);
+};
+const isValidTime = (value: string) => {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  return Boolean(match);
+};
 
 export default function BookingsScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<BookingScope>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [canCreate, setCanCreate] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
+  const [canView, setCanView] = useState(false);
   const [canEditJobs, setCanEditJobs] = useState(false);
   const [formVisible, setFormVisible] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [serviceId, setServiceId] = useState('');
   const [scheduledNow, setScheduledNow] = useState(true);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateKey(new Date()));
   const [time, setTime] = useState(new Date().toTimeString().slice(0, 5));
   const [sourceChannel, setSourceChannel] = useState('PHYSICAL_OFFICE');
   const [paymentMethod, setPaymentMethod] = useState('CASH');
@@ -63,30 +83,42 @@ export default function BookingsScreen() {
         setServices([]);
         return;
       }
-      const [createAllowed, editAllowed, editJobsAllowed] = await Promise.all([
+      const [viewAllowed, createAllowed, editAllowed, editJobsAllowed] = await Promise.all([
+        hasNativePermission(user.id, workspace.organizationId, 'bookings', 'view'),
         hasNativePermission(user.id, workspace.organizationId, 'bookings', 'create'),
         hasNativePermission(user.id, workspace.organizationId, 'bookings', 'edit'),
         hasNativePermission(user.id, workspace.organizationId, 'jobs', 'edit'),
       ]);
+      setCanView(viewAllowed);
       setCanCreate(createAllowed);
       setCanEdit(editAllowed);
       setCanEditJobs(editJobsAllowed);
-      const [serviceResult, bookingResult] = await Promise.all([
+      const [serviceResult, bookingRows] = await Promise.all([
         supabase.from('services').select('id,name,price,duration_minutes')
           .eq('organization_id', workspace.organizationId).eq('active', true).order('name'),
-        supabase.from('bookings')
-          .select('id,customer_name,scheduled_at,staff_name,status,source_channel,notes,duration_minutes,services(name)')
-          .eq('organization_id', workspace.organizationId)
-          .order('scheduled_at', { ascending: true })
-          .limit(300),
+        (async () => {
+          if (!viewAllowed) return [];
+          const rows: Booking[] = [];
+          for (let offset = 0; ; offset += 1000) {
+            const result = await supabase.from('bookings')
+              .select('id,customer_name,scheduled_at,staff_name,status,source_channel,notes,duration_minutes,services(name)')
+              .eq('organization_id', workspace.organizationId)
+              .order('scheduled_at', { ascending: true })
+              .range(offset, offset + 999);
+            if (result.error) throw result.error;
+            const page = (result.data ?? []).map((booking) => ({
+              ...booking,
+              services: Array.isArray(booking.services) ? booking.services[0] ?? null : booking.services ?? null,
+            })) as Booking[];
+            rows.push(...page);
+            if (page.length < 1000) break;
+          }
+          return rows;
+        })(),
       ]);
       if (serviceResult.error) throw serviceResult.error;
-      if (bookingResult.error) throw bookingResult.error;
       setServices((serviceResult.data ?? []) as Service[]);
-      setBookings((bookingResult.data ?? []).map((booking) => ({
-        ...booking,
-        services: Array.isArray(booking.services) ? booking.services[0] ?? null : booking.services ?? null,
-      })) as Booking[]);
+      setBookings(bookingRows);
     } catch (error) {
       console.error('Could not load bookings:', error);
       Alert.alert('Could not load bookings', friendlyErrorMessage(error, 'We couldn’t load bookings. Pull down to try again.'));
@@ -100,15 +132,25 @@ export default function BookingsScreen() {
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return bookings.filter((booking) => !term || `${booking.customer_name} ${booking.staff_name ?? ''} ${booking.services?.name ?? ''} ${booking.status}`.toLowerCase().includes(term));
-  }, [bookings, query]);
+    const today = localDateKey(new Date());
+    const now = new Date().toISOString();
+    return bookings.filter((booking) => {
+      const matchesTerm = !term || `${booking.customer_name} ${booking.staff_name ?? ''} ${booking.services?.name ?? ''} ${booking.status}`.toLowerCase().includes(term);
+      const bookingDay = localDateKey(new Date(booking.scheduled_at));
+      const matchesScope = scope === 'all' ||
+        (scope === 'today' && bookingDay === today) ||
+        (scope === 'upcoming' && booking.scheduled_at >= now && !['completed', 'cancelled'].includes(booking.status)) ||
+        (scope === 'needs_attention' && ['booked', 'confirmed'].includes(booking.status));
+      return matchesTerm && matchesScope;
+    });
+  }, [bookings, query, scope]);
 
   const resetForm = () => {
     setCustomerName('');
     setCustomerEmail('');
     setServiceId('');
     setScheduledNow(true);
-    setDate(new Date().toISOString().slice(0, 10));
+    setDate(localDateKey(new Date()));
     setTime(new Date().toTimeString().slice(0, 5));
     setSourceChannel('PHYSICAL_OFFICE');
     setPaymentMethod('CASH');
@@ -127,6 +169,10 @@ export default function BookingsScreen() {
     }
     if (customerEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
       Alert.alert('Check customer email', 'Enter a valid email address or leave it blank.');
+      return;
+    }
+    if (!scheduledNow && (!isValidDate(date) || !isValidTime(time))) {
+      Alert.alert('Invalid date or time', 'Enter a valid date in YYYY-MM-DD format and a time in 24-hour HH:MM format.');
       return;
     }
     const scheduledDate = scheduledNow ? new Date() : new Date(`${date}T${time}:00`);
@@ -216,26 +262,55 @@ export default function BookingsScreen() {
     })),
     { text: 'Cancel', style: 'cancel' },
   ]);
+  const exportBookings = async () => {
+    try {
+      await shareCsv('stallo-bookings.csv', [
+        ['Customer', 'Service', 'Scheduled at', 'Staff', 'Status', 'Source', 'Notes'],
+        ...filtered.map((booking) => [
+          booking.customer_name,
+          booking.services?.name ?? '',
+          booking.scheduled_at,
+          booking.staff_name ?? '',
+          booking.status,
+          booking.source_channel ?? '',
+          booking.notes ?? '',
+        ]),
+      ], 'Export bookings');
+    } catch (error) {
+      Alert.alert('Could not export bookings', friendlyErrorMessage(error, 'The bookings report could not be shared.'));
+    }
+  };
   const statusColor = (status: string) => status === 'completed' ? colors.success : status === 'cancelled' ? colors.danger : colors.primaryForeground;
 
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={22} color={colors.text} /></Pressable>
+        <AppBackButton onPress={() => router.back()} style={styles.back} />
         <View style={{ flex: 1 }}><Text style={styles.title}>Bookings</Text><Text style={styles.subtitle}>Schedule services and track completion</Text></View>
-        {canCreate && <Pressable onPress={() => { resetForm(); setFormVisible(true); }} style={styles.add}><Ionicons name="add" size={23} color={colors.onPrimary} /></Pressable>}
+        {canView && <Pressable accessibilityLabel="Export bookings" onPress={() => void exportBookings()} style={styles.export}><Ionicons name="download-outline" size={19} color={colors.primaryForeground} /></Pressable>}
+        {canCreate && <Pressable onPress={() => { resetForm(); setFormVisible(true); }} style={[styles.add, { backgroundColor: iconTileColors.background(colors.primary) }]}><Ionicons name="add" size={23} color={iconTileColors.foreground(colors.onPrimary)} /></Pressable>}
       </View>
       <View style={styles.searchWrap}><Ionicons name="search" size={17} color={colors.muted} /><TextInput value={query} onChangeText={setQuery} placeholder="Search customer, service or status" style={styles.search} /></View>
-      <View style={styles.summary}><Text style={styles.summaryText}>{filtered.length} booking{filtered.length === 1 ? '' : 's'} · {bookings.filter((item) => item.status !== 'completed' && item.status !== 'cancelled').length} upcoming/open</Text></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.scopeRow}>
+        {([
+          ['all', `All (${bookings.length})`],
+          ['today', `Today (${bookings.filter((item) => localDateKey(new Date(item.scheduled_at)) === localDateKey(new Date())).length})`],
+          ['upcoming', 'Upcoming'],
+          ['needs_attention', 'Needs attention'],
+        ] as [BookingScope, string][]).map(([key, label]) => (
+          <Choice key={key} label={label} selected={scope === key} onPress={() => setScope(key)} />
+        ))}
+      </ScrollView>
+      <View style={styles.summary}><Text style={styles.summaryText}>{filtered.length} booking{filtered.length === 1 ? '' : 's'} · {bookings.filter((item) => item.status !== 'completed' && item.status !== 'cancelled').length} open</Text></View>
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
-        ListEmptyComponent={loading ? <Text style={styles.empty}>Loading bookings…</Text> : <Text style={styles.empty}>{query ? 'No matching bookings.' : 'No bookings yet. Add a service booking to get started.'}</Text>}
+        ListEmptyComponent={loading ? <Text style={styles.empty}>Loading bookings…</Text> : !canView ? <Text style={styles.empty}>You need booking view permission to see the schedule.</Text> : <Text style={styles.empty}>{query || scope !== 'all' ? 'No matching bookings.' : 'No bookings yet. Add a service booking to get started.'}</Text>}
         renderItem={({ item }) => (
           <View style={styles.card}>
-            <View style={styles.bookingIcon}><Ionicons name="calendar" size={19} color={colors.primaryForeground} /></View>
+            <View style={[styles.bookingIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="calendar" size={19} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.customer}>{item.customer_name}</Text>
               <Text style={styles.meta}>{item.services?.name ?? 'Service'}{item.duration_minutes ? ` · ${item.duration_minutes} min` : ''}</Text>
@@ -290,14 +365,16 @@ function Choice({ label, selected, onPress }: { label: string; selected: boolean
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
-  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 11, marginTop: 3 },
   add: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  export: { width: 38, height: 38, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   searchWrap: { height: 46, margin: 12, marginBottom: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
   search: { flex: 1, color: colors.text, fontSize: 13 },
   summary: { paddingHorizontal: 14, paddingBottom: 5 },
   summaryText: { color: colors.muted, fontSize: 11 },
+  scopeRow: { gap: 6, paddingHorizontal: 12, paddingVertical: 3 },
   list: { padding: 12, gap: 8, paddingBottom: 35, flexGrow: 1 },
   card: { minHeight: 82, padding: 11, borderRadius: 15, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 9 },
   bookingIcon: { width: 37, height: 37, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },

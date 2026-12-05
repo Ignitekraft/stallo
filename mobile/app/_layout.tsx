@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
   gatePlaceholder: { alignItems: 'center', justifyContent: 'center' },
   gateMark: { width: 58, height: 58, borderRadius: 17, backgroundColor: colors.backgroundSecondary, borderWidth: 1, borderColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   gateGlyph: { width: 38, height: 38, tintColor: colors.primary },
-  splash: { flex: 1, backgroundColor: '#050914', alignItems: 'center', justifyContent: 'center' },
+  splash: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center' },
   splashLogo: { width: '95%', height: '95%' },
   securityError: { justifyContent: 'center', alignItems: 'center', padding: 24 },
   errorTitle: { color: colors.text, fontSize: 19, fontWeight: '700' },

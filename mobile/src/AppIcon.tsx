@@ -57,7 +57,9 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react-native';
-import type { ColorValue } from 'react-native';
+import { Pressable, type ColorValue, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { AppText } from './Typography';
+import { colors, useIconTileColors } from './theme';
 
 const iconMap = {
   home: House,
@@ -95,6 +97,7 @@ const iconMap = {
   'chevron-forward': ChevronRight,
   'arrow-forward': ArrowRight,
   'arrow-down': ArrowDown,
+  'download-outline': ArrowDown,
   'arrow-up': ArrowUp,
   'open-outline': ExternalLink,
   close: X,
@@ -139,4 +142,39 @@ export function AppIcon({
 }) {
   const Icon = iconMap[name];
   return <Icon size={size} color={color} strokeWidth={strokeWidth} />;
+}
+
+export function AppBackButton({
+  onPress,
+  style,
+  accessibilityLabel = 'Go back',
+  disabled,
+  hitSlop,
+  iconSize = 22,
+  label,
+  labelStyle,
+}: {
+  onPress: () => void;
+  style: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+  hitSlop?: number;
+  iconSize?: number;
+  label?: string;
+  labelStyle?: StyleProp<TextStyle>;
+}) {
+  const iconTileColors = useIconTileColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      disabled={disabled}
+      hitSlop={hitSlop}
+      onPress={onPress}
+      style={[style, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}
+    >
+      <AppIcon name="chevron-back" size={iconSize} color={iconTileColors.foreground(colors.text)} />
+      {label ? <AppText style={[labelStyle, { color: iconTileColors.foreground(colors.text) }]}>{label}</AppText> : null}
+    </Pressable>
+  );
 }

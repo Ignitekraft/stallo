@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useFocusEffect } from 'expo-router';
-import { AppIcon as Ionicons } from '../../src/AppIcon';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { AppBackButton, AppIcon as Ionicons } from '../../src/AppIcon';
 import { supabase } from '../../src/supabase';
 import { useAuth } from '../../src/auth';
 import { getNativeWorkspace } from '../../src/workspace';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { LoadingState } from '../../src/LoadingState';
 import { AppText as Text, AppTextInput as TextInput } from '../../src/Typography';
 import { friendlyErrorMessage } from '../../src/errorHandling';
 import { hasNativePermission } from '../../src/access';
+import { shareCsv } from '../../src/shareCsv';
 import * as ImagePicker from 'expo-image-picker';
 
 type Inventory = { current_stock: number; reorder_point: number; branch_name: string };
@@ -48,11 +49,15 @@ const generateSku = (name: string, businessName: string) => {
 };
 
 export default function ProductsScreen() {
+  const iconTileColors = useIconTileColors();
+  const { returnTo } = useLocalSearchParams<{ returnTo?: string }>();
   const { user } = useAuth();
   const [rows, setRows] = useState<Product[]>([]);
   const [serviceRows, setServiceRows] = useState<CatalogService[]>([]);
   const [catalogView, setCatalogView] = useState<CatalogView>('products');
   const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -78,6 +83,8 @@ export default function ProductsScreen() {
   const [canCreate, setCanCreate] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [canDelete, setCanDelete] = useState(false);
+  const [canViewProducts, setCanViewProducts] = useState(false);
+  const [canViewServices, setCanViewServices] = useState(false);
   const loadRequest = useRef(0);
 
   const load = useCallback(async () => {
@@ -100,34 +107,65 @@ export default function ProductsScreen() {
       if (!workspace.organizationId) {
         setRows([]);
         setServiceRows([]);
+        setCanViewProducts(false);
+        setCanViewServices(false);
+        setCanCreate(false);
+        setCanEdit(false);
+        setCanDelete(false);
         return;
       }
-      const [createAllowed, editAllowed, deleteAllowed] = await Promise.all([
+      const [productsViewAllowed, servicesViewAllowed, createAllowed, editAllowed, deleteAllowed] = await Promise.all([
+        hasNativePermission(user.id, workspace.organizationId, 'products', 'view'),
+        hasNativePermission(user.id, workspace.organizationId, 'services', 'view'),
         hasNativePermission(user.id, workspace.organizationId, 'products', 'create'),
         hasNativePermission(user.id, workspace.organizationId, 'products', 'edit'),
         hasNativePermission(user.id, workspace.organizationId, 'products', 'delete'),
       ]);
       if (requestId !== loadRequest.current) return;
+      setCanViewProducts(productsViewAllowed);
+      setCanViewServices(servicesViewAllowed);
       setCanCreate(createAllowed);
       setCanEdit(editAllowed);
       setCanDelete(deleteAllowed);
-      const [productsResult, servicesResult] = await Promise.all([
-        supabase.from('products')
-          .select('id,name,sku,barcode,brand,category,variation,image_url,base_price,cost_price,inventory(current_stock,reorder_point,branch_name)')
-          .eq('organization_id', workspace.organizationId)
-          .order('name')
-          .limit(300),
-        supabase.from('services')
-          .select('id,name,description,duration_minutes,price,active')
-          .eq('organization_id', workspace.organizationId)
-          .order('name')
-          .limit(300),
+      if (!productsViewAllowed) setCatalogView(servicesViewAllowed ? 'services' : 'products');
+      else if (!servicesViewAllowed) setCatalogView('products');
+      const [products, services] = await Promise.all([
+        (async () => {
+          if (!productsViewAllowed) return [];
+          const allProducts: Product[] = [];
+          for (let offset = 0; ; offset += 1000) {
+            const { data, error } = await supabase.from('products')
+              .select('id,name,sku,barcode,brand,category,variation,image_url,base_price,cost_price,inventory(current_stock,reorder_point,branch_name)')
+              .eq('organization_id', workspace.organizationId)
+              .order('name')
+              .range(offset, offset + 999);
+            if (error) throw error;
+            const page = (data ?? []) as Product[];
+            allProducts.push(...page);
+            if (page.length < 1000) break;
+          }
+          return allProducts;
+        })(),
+        (async () => {
+          if (!servicesViewAllowed) return [];
+          const allServices: CatalogService[] = [];
+          for (let offset = 0; ; offset += 1000) {
+            const { data, error } = await supabase.from('services')
+              .select('id,name,description,duration_minutes,price,active')
+              .eq('organization_id', workspace.organizationId)
+              .order('name')
+              .range(offset, offset + 999);
+            if (error) throw error;
+            const page = (data ?? []) as CatalogService[];
+            allServices.push(...page);
+            if (page.length < 1000) break;
+          }
+          return allServices;
+        })(),
       ]);
-      if (productsResult.error) throw productsResult.error;
-      if (servicesResult.error) throw servicesResult.error;
       if (requestId !== loadRequest.current) return;
-      setRows((productsResult.data ?? []) as Product[]);
-      setServiceRows((servicesResult.data ?? []) as CatalogService[]);
+      setRows(products);
+      setServiceRows(services);
     } catch (error) {
       if (requestId !== loadRequest.current) return;
       console.error('Could not load product catalog:', error);
@@ -151,7 +189,23 @@ export default function ProductsScreen() {
   }, [adding, businessName, name, skuTouched]);
 
   const categories = useMemo(() => [...new Set(rows.map((row) => row.category?.trim()).filter((value): value is string => Boolean(value)))].sort(), [rows]);
-  const filtered = rows.filter((row) => `${row.name} ${row.sku ?? ''} ${row.barcode ?? ''} ${row.category ?? ''} ${row.variation ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const stockCount = (product: Product) => {
+    const inventory = product.inventory ?? [];
+    if (branchName === '__ALL__') return inventory.reduce((sum, item) => sum + Number(item.current_stock || 0), 0);
+    return Number(inventory.find((item) => item.branch_name === branchName)?.current_stock || 0);
+  };
+  const filtered = rows.filter((row) => {
+    const matchesSearch = `${row.name} ${row.sku ?? ''} ${row.barcode ?? ''} ${row.brand ?? ''} ${row.category ?? ''} ${row.variation ?? ''}`.toLowerCase().includes(query.trim().toLowerCase());
+    const matchesCategory = selectedCategory === 'all' || (row.category?.trim() || 'Uncategorized') === selectedCategory;
+    const selectedInventory = branchName === '__ALL__'
+      ? row.inventory ?? []
+      : (row.inventory ?? []).filter((item) => item.branch_name === branchName);
+    const stock = stockCount(row);
+    const reorderPoint = selectedInventory.reduce((sum, item) => sum + Number(item.reorder_point || 0), 0);
+    const matchesStock = stockFilter === 'all'
+      || (stockFilter === 'out' ? stock <= 0 : stock > 0 && reorderPoint > 0 && stock <= reorderPoint);
+    return matchesSearch && matchesCategory && matchesStock;
+  });
   const filteredServices = serviceRows.filter((service) => `${service.name} ${service.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
   const catalogEntries: CatalogEntry[] = catalogView === 'products'
     ? filtered.map((item) => ({ kind: 'product', item }))
@@ -161,12 +215,33 @@ export default function ProductsScreen() {
         ...filtered.map((item): CatalogEntry => ({ kind: 'product', item })),
         ...filteredServices.map((item): CatalogEntry => ({ kind: 'service', item })),
       ].sort((a, b) => a.item.name.localeCompare(b.item.name));
-  const stockCount = (product: Product) => {
-    const inventory = product.inventory ?? [];
-    if (branchName === '__ALL__') return inventory.reduce((sum, item) => sum + Number(item.current_stock || 0), 0);
-    return Number(inventory.find((item) => item.branch_name === branchName)?.current_stock || 0);
-  };
   const formatAmount = (value: number) => `${currency}${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const catalogTabs = [
+    ...(canViewProducts ? [{ key: 'products' as const, label: `Products · ${rows.length}` }] : []),
+    ...(canViewServices ? [{ key: 'services' as const, label: `Services · ${serviceRows.length}` }] : []),
+    ...(canViewProducts && canViewServices ? [{ key: 'all' as const, label: `All · ${rows.length + serviceRows.length}` }] : []),
+  ];
+
+  const exportProducts = async () => {
+    try {
+      await shareCsv('stallo-products.csv', [
+        ['SKU', 'Name', 'Brand', 'Category', 'Variation', 'Barcode', `Price (${currency})`, `Cost (${currency})`, 'Stock'],
+        ...filtered.map((product) => [
+          product.sku,
+          product.name,
+          product.brand ?? '',
+          product.category ?? '',
+          product.variation ?? '',
+          product.barcode ?? '',
+          product.base_price,
+          product.cost_price,
+          stockCount(product),
+        ]),
+      ], 'Export products');
+    } catch (error) {
+      Alert.alert('Could not export products', friendlyErrorMessage(error, 'The product catalog could not be shared.'));
+    }
+  };
 
   const resetForm = () => {
     setName('');
@@ -442,13 +517,12 @@ export default function ProductsScreen() {
   };
 
   const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)/more');
+    router.replace(returnTo === 'home' ? '/(tabs)/index' : '/(tabs)/more');
   };
 
   const renderProduct = ({ item }: { item: Product }) => (
     <View style={styles.card}>
-      {item.image_url ? <Image source={{ uri: item.image_url }} style={styles.productImage} /> : <View style={styles.productImagePlaceholder}><Ionicons name="cube-outline" size={20} color={colors.primaryForeground} /></View>}
+      {item.image_url ? <Image source={{ uri: item.image_url }} style={styles.productImage} /> : <View style={[styles.productImagePlaceholder, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="cube-outline" size={20} color={iconTileColors.foreground(colors.primaryForeground)} /></View>}
       <View style={styles.productInfo}>
         <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
         <Text style={styles.meta} numberOfLines={1}>{item.sku || item.barcode || 'No SKU'} · {stockCount(item)} in stock</Text>
@@ -458,8 +532,8 @@ export default function ProductsScreen() {
         <Text style={styles.price}>{formatAmount(Number(item.base_price || 0))}</Text>
       </View>
       {(canEdit || canDelete) && <View style={styles.productActions}>
-        {canEdit && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} onPress={() => openEditProduct(item)} style={styles.productAction}><Ionicons name="create-outline" size={18} color={colors.primaryForeground} /></Pressable>}
-        {canDelete && <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`} onPress={() => deleteProduct(item)} style={styles.productAction}><Ionicons name="trash-outline" size={18} color={colors.danger} /></Pressable>}
+        {canEdit && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} onPress={() => openEditProduct(item)} style={[styles.productAction, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="create-outline" size={18} color={iconTileColors.foreground(colors.primaryForeground)} /></Pressable>}
+        {canDelete && <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`} onPress={() => deleteProduct(item)} style={[styles.productAction, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="trash-outline" size={18} color={iconTileColors.foreground(colors.danger)} /></Pressable>}
       </View>}
     </View>
   );
@@ -467,7 +541,7 @@ export default function ProductsScreen() {
     ? renderProduct({ item: item.item })
     : (
       <View style={styles.card}>
-        <View style={styles.productImagePlaceholder}><Ionicons name="construct" size={20} color={colors.primaryForeground} /></View>
+        <View style={[styles.productImagePlaceholder, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="construct" size={20} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
         <View style={styles.productInfo}>
           <Text style={styles.name} numberOfLines={2}>{item.item.name}</Text>
           <Text style={styles.meta} numberOfLines={1}>{item.item.duration_minutes} min · {item.item.active ? 'Active' : 'Inactive'}</Text>
@@ -481,37 +555,55 @@ export default function ProductsScreen() {
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
         <View style={styles.headerCopy}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Go back from catalog" hitSlop={8} onPress={goBack} style={styles.back}>
-            <Ionicons name="chevron-back" size={22} color={colors.text} />
-          </Pressable>
+          <AppBackButton accessibilityLabel="Go back from catalog" hitSlop={8} onPress={goBack} style={styles.back} />
           <View><Text style={styles.title}>Catalog</Text><Text style={styles.subtitle}>{branchName === '__ALL__' ? 'All branches' : branchName}</Text></View>
         </View>
-        {canCreate && catalogView !== 'services' && <View style={styles.headerActions}>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/import-products')} style={styles.importButton}>
+        {canViewProducts && catalogView !== 'services' && <View style={styles.headerActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Export products" onPress={() => void exportProducts()} style={[styles.importButton, { backgroundColor: iconTileColors.background(colors.card) }]}>
+            <Ionicons name="download-outline" size={16} color={iconTileColors.foreground(colors.primaryForeground)} />
+          </Pressable>
+          {canCreate && <Pressable accessibilityRole="button" onPress={() => router.push('/import-products')} style={styles.importButton}>
             <Ionicons name="document-text" size={16} color={colors.primaryForeground} />
             <Text style={styles.importText}>Import</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Add product" disabled={saving} onPress={openAddProduct} style={styles.add}>
-            <Ionicons name="add" size={24} color={colors.onPrimary} />
-          </Pressable>
+          </Pressable>}
+          {canCreate && <Pressable accessibilityRole="button" accessibilityLabel="Add product" disabled={saving} onPress={openAddProduct} style={[styles.add, { backgroundColor: iconTileColors.background(colors.primary) }]}>
+            <Ionicons name="add" size={24} color={iconTileColors.foreground(colors.onPrimary)} />
+          </Pressable>}
         </View>}
+        {canCreate && !canViewProducts && catalogView !== 'services' && <Pressable accessibilityRole="button" accessibilityLabel="Add product" disabled={saving} onPress={openAddProduct} style={[styles.add, { backgroundColor: iconTileColors.background(colors.primary) }]}>
+          <Ionicons name="add" size={24} color={iconTileColors.foreground(colors.onPrimary)} />
+        </Pressable>}
       </View>
       <View style={styles.searchWrap}>
         <Ionicons name="search" size={18} color={colors.muted} />
         <TextInput value={query} onChangeText={setQuery} placeholder={`Search ${catalogView === 'products' ? 'products' : catalogView === 'services' ? 'services' : 'products and services'}`} style={styles.search} returnKeyType="search" />
       </View>
       <View style={styles.catalogTabs}>
-        {([
-          { key: 'products', label: `Products · ${rows.length}` },
-          { key: 'services', label: `Services · ${serviceRows.length}` },
-          { key: 'all', label: `All · ${rows.length + serviceRows.length}` },
-        ] as const).map((tab) => (
+        {catalogTabs.map((tab) => (
           <Pressable key={tab.key} accessibilityRole="button" accessibilityState={{ selected: catalogView === tab.key }} onPress={() => setCatalogView(tab.key)} style={[styles.catalogTab, catalogView === tab.key && styles.catalogTabSelected]}>
             <Text numberOfLines={1} style={[styles.catalogTabText, catalogView === tab.key && styles.catalogTabTextSelected]}>{tab.label}</Text>
           </Pressable>
         ))}
       </View>
-      {catalogView !== 'products' && <Pressable accessibilityRole="button" onPress={() => router.push('/workspace/services')} style={styles.serviceCatalogButton}>
+      {catalogView !== 'services' && canViewProducts && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filters}>
+          {['all', ...categories, ...(rows.some((row) => !row.category?.trim()) ? ['Uncategorized'] : [])].map((value) => (
+            <Pressable key={value} onPress={() => setSelectedCategory(value)} style={[styles.filterChip, selectedCategory === value && styles.filterChipActive]}>
+              <Text style={[styles.filterText, selectedCategory === value && styles.filterTextActive]}>{value === 'all' ? 'All categories' : value}</Text>
+            </Pressable>
+          ))}
+          {([
+            ['all', 'Any stock'],
+            ['low', 'Low stock'],
+            ['out', 'Out of stock'],
+          ] as const).map(([value, label]) => (
+            <Pressable key={value} onPress={() => setStockFilter(value)} style={[styles.filterChip, stockFilter === value && styles.filterChipActive]}>
+              <Text style={[styles.filterText, stockFilter === value && styles.filterTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+      {catalogView !== 'products' && canViewServices && <Pressable accessibilityRole="button" onPress={() => router.push('/workspace/services')} style={styles.serviceCatalogButton}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Ionicons name="construct" size={17} color={colors.primaryForeground} />
           <Text style={styles.serviceCatalogButtonText}>Manage service catalog</Text>
@@ -525,7 +617,7 @@ export default function ProductsScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primaryForeground} />}
           contentContainerStyle={styles.list}
           renderItem={renderCatalogEntry}
-          ListEmptyComponent={<Text style={styles.empty}>{catalogView === 'products' ? 'No products found. Add your first product to start building your catalog.' : catalogView === 'services' ? 'No services found. Add service offerings in the service catalog.' : 'No products or services found in this catalog.'}</Text>}
+          ListEmptyComponent={<Text style={styles.empty}>{!canViewProducts && !canViewServices ? 'You need product or service view permission to see this catalog.' : catalogView === 'products' ? 'No products match these filters. Add a product or adjust your search.' : catalogView === 'services' ? 'No services found. Add service offerings in the service catalog.' : 'No products or services found in this catalog.'}</Text>}
         />
       )}
       <Modal visible={adding} transparent animationType="slide" onRequestClose={() => { if (!saving && !uploadingImage) setAdding(false); }}>
@@ -535,7 +627,7 @@ export default function ProductsScreen() {
             <View style={styles.modal}>
               <View style={styles.modalHeader}>
                 <View><Text style={styles.modalTitle}>{editingProduct ? 'Edit product' : 'Add product'}</Text><Text style={styles.modalSubtitle}>{editingProduct ? 'Product details and stock adjustment' : 'Product details and opening stock'}</Text></View>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close product form" disabled={saving || uploadingImage} onPress={() => { setAdding(false); setEditingProduct(null); }} style={styles.close}><Ionicons name="close" size={20} color={colors.muted} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close product form" disabled={saving || uploadingImage} onPress={() => { setAdding(false); setEditingProduct(null); }} style={[styles.close, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="close" size={20} color={iconTileColors.foreground(colors.muted)} /></Pressable>
               </View>
               <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 <Field label="Product name *">
@@ -571,7 +663,7 @@ export default function ProductsScreen() {
                       <Pressable accessibilityRole="button" accessibilityLabel={uploadingImage ? 'Uploading product image' : 'Choose product photo'} disabled={uploadingImage} onPress={() => void chooseProductImage()} style={[styles.imageAction, styles.imageActionCompact]}>
                         <Text style={styles.imageActionText}>{uploadingImage ? 'Uploading…' : 'Choose photo'}</Text>
                       </Pressable>
-                      {imageUrl ? <Pressable accessibilityRole="button" accessibilityLabel="Remove product image" onPress={() => setImageUrl('')} style={styles.removeImage}><Ionicons name="close" size={16} color={colors.danger} /></Pressable> : null}
+                      {imageUrl ? <Pressable accessibilityRole="button" accessibilityLabel="Remove product image" onPress={() => setImageUrl('')} style={[styles.removeImage, { backgroundColor: iconTileColors.background(colors.dangerSoft) }]}><Ionicons name="close" size={16} color={iconTileColors.foreground(colors.danger)} /></Pressable> : null}
                     </View>
                   </Field>
                   <Field label="Barcode">
@@ -628,7 +720,7 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   importButton: { height: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.primarySoft },
   importText: { color: colors.primaryForeground, fontSize: 11, fontWeight: '700' },
-  back: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
   add: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   searchWrap: { height: 48, margin: 12, marginBottom: 4, borderRadius: 14, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 8 },
   search: { flex: 1, fontSize: 15, color: colors.text },
@@ -637,6 +729,12 @@ const styles = StyleSheet.create({
   catalogTabSelected: { backgroundColor: colors.card },
   catalogTabText: { color: colors.muted, fontSize: 11, fontWeight: '600' },
   catalogTabTextSelected: { color: colors.primaryForeground },
+  filterScroll: { height: 42, flexGrow: 0, flexShrink: 0 },
+  filters: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12 },
+  filterChip: { height: 32, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  filterChipActive: { backgroundColor: colors.primarySoft, borderColor: colors.primaryBorder },
+  filterText: { color: colors.secondaryText, fontSize: 10, fontWeight: '600' },
+  filterTextActive: { color: colors.primaryForeground },
   serviceCatalogButton: { minHeight: 42, marginHorizontal: 12, marginBottom: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.primarySoft, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   serviceCatalogButtonText: { color: colors.primaryForeground, fontSize: 12, fontWeight: '600' },
   list: { padding: 12, gap: 8, paddingBottom: 30, flexGrow: 1 },

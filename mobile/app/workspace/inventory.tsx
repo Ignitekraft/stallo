@@ -1,5 +1,5 @@
-import { WorkspaceScreen } from './[screen]';
+import { InventoryScreen as InventoryReport } from '../../src/InventoryScreen';
 
 export default function InventoryScreen() {
-  return <WorkspaceScreen screenOverride="inventory" />;
+  return <InventoryReport />;
 }

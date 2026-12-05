@@ -5,7 +5,7 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppIcon as Ionicons } from '../../src/AppIcon';
 import { AppText as Text } from '../../src/Typography';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { getNativeWorkspace } from '../../src/workspace';
 import { useAuth } from '../../src/auth';
 import { supabase } from '../../src/supabase';
@@ -32,6 +32,7 @@ function errorMessage(error: unknown) {
 
 function AnimatedTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const iconTileColors = useIconTileColors();
   const [barWidth, setBarWidth] = useState(0);
   const indicatorX = useRef(new Animated.Value(0)).current;
   const visibleRoutes = state.routes.filter((route) => {
@@ -71,6 +72,7 @@ function AnimatedTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             styles.indicator,
             {
               width: indicatorWidth,
+              backgroundColor: iconTileColors.background(colors.primarySoft),
               transform: [{ translateX: indicatorX }],
             },
           ]}
@@ -81,7 +83,7 @@ function AnimatedTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         const focused = focusedRoute?.key === route.key;
         const label = typeof options.title === 'string' ? options.title : route.name;
         const iconName = tabIcons[route.name as keyof typeof tabIcons];
-        const color = focused ? colors.primaryForeground : colors.muted;
+        const color = focused ? iconTileColors.foreground(colors.primaryForeground) : colors.muted;
         const onPress = () => {
           const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
           if (!focused && !event.defaultPrevented) navigation.navigate(route.name, route.params);

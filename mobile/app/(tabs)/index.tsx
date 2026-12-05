@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { AppIcon as Ionicons, type AppIconName } from '../../src/AppIcon';
 import { supabase } from '../../src/supabase';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { useAuth } from '../../src/auth';
 import { getNativeWorkspace } from '../../src/workspace';
 import { LoadingOverlay } from '../../src/LoadingState';
@@ -147,6 +147,7 @@ function AnimatedBarChart({ data }: { data: { label: string; value: number }[] }
 }
 
 export default function DashboardScreen() {
+  const iconTileColors = useIconTileColors();
   const isDark = useColorScheme() === 'dark';
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -361,8 +362,8 @@ export default function DashboardScreen() {
               if (period === option.key) return;
               setLoading(true);
               setPeriod(option.key);
-            }} style={[styles.period, period === option.key && styles.periodActive]}>
-              <Text style={[styles.periodText, period === option.key && styles.periodTextActive]}>{option.label}</Text>
+            }} style={[styles.period, period === option.key && (isDark ? styles.periodActive : styles.periodActiveLight)]}>
+              <Text style={[styles.periodText, period === option.key && (isDark ? styles.periodTextActive : styles.periodTextActiveLight)]}>{option.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -392,11 +393,12 @@ export default function DashboardScreen() {
                   </View>
                   <View style={styles.heroAmountRow}>
                     <Text style={[styles.heroValue, isDark && styles.darkHeroText]} numberOfLines={1} adjustsFontSizeToFit>
-                      {amountVisible ? amount(currentTotals.sales, currency) : `${currency}••••••`}
+                      <Text style={styles.heroCurrency}>{currency}</Text>
+                      {amountVisible ? amount(currentTotals.sales, currency).slice(currency.length) : '••••••'}
                     </Text>
                   </View>
                 </View>
-                <View style={styles.heroIcon}><Ionicons name="trending-up" size={22} color={isDark ? colors.primary : colors.brandCardIconForeground} /></View>
+                <View style={[styles.heroIcon, { backgroundColor: iconTileColors.background(colors.brandCardIconSurface) }]}><Ionicons name="trending-up" size={22} color={iconTileColors.foreground(isDark ? colors.primary : colors.brandCardIconForeground)} /></View>
               </View>
               <View style={styles.heroFooter}>
                 <Text style={[styles.heroFootnote, isDark && styles.darkHeroText]}>{period === '1d' ? 'Business performance today' : `Across the last ${period === '1y' ? '365 days' : activePeriod.toLowerCase()}`}</Text>
@@ -404,9 +406,9 @@ export default function DashboardScreen() {
               </View>
             </View>
             <View style={styles.metricRow}>
-              <Metric label="Orders today" value={todayTotals.orders.toLocaleString()} icon="receipt-outline" />
-              <Metric label="Gross profit" value={amount(todayTotals.profit, currency)} icon="wallet-outline" emphasized />
-              <Metric label="Low stock" value={lowStockCount > 99 ? '99+' : String(lowStockCount)} icon="cube-outline" />
+              <Metric label="Orders today" value={todayTotals.orders.toLocaleString()} icon="receipt-outline" isDark={isDark} />
+              <Metric label="Gross profit" value={amount(todayTotals.profit, currency)} icon="wallet-outline" emphasized isDark={isDark} />
+              <Metric label="Low stock" value={lowStockCount > 99 ? '99+' : String(lowStockCount)} icon="cube-outline" isDark={isDark} />
             </View>
             <View style={styles.sectionHeader}>
               <View><Text style={styles.sectionTitle}>Performance trend</Text><Text style={styles.sectionCaption}>{activePeriod} · {chartInterval}</Text></View>
@@ -421,7 +423,7 @@ export default function DashboardScreen() {
             <View style={styles.sectionHeader}>
               <View><Text style={styles.sectionTitle}>Business signals</Text><Text style={styles.sectionCaption}>What may need your attention</Text></View>
             </View>
-            <View style={styles.signalCard}>
+            <View style={[styles.signalCard, !isDark && styles.lightCardBorder]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="View outstanding receivables"
@@ -455,7 +457,7 @@ export default function DashboardScreen() {
             <View style={styles.sectionHeader}>
               <View><Text style={styles.sectionTitle}>Recent sales</Text><Text style={styles.sectionCaption}>Latest activity in your workspace</Text></View>
             </View>
-            <View style={styles.listCard}>
+            <View style={[styles.listCard, !isDark && styles.lightCardBorder]}>
               {recentOrders.length ? recentOrders.map((order, index) => (
                 <View key={order.id}>
                   {index > 0 && <View style={styles.divider} />}
@@ -465,7 +467,7 @@ export default function DashboardScreen() {
                     onPress={() => router.push('/(tabs)/orders')}
                     style={({ pressed }) => [styles.orderRow, pressed && styles.rowPressed]}
                   >
-                    <View style={styles.orderIcon}><Ionicons name="receipt-outline" size={17} color={colors.primaryForeground} /></View>
+                    <View style={[styles.orderIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="receipt-outline" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
                     <View style={{ flex: 1 }}><Text style={styles.signalTitle}>{order.reference_id || `Sale ${order.id.slice(0, 8)}`}</Text><Text style={styles.signalCaption}>{orderCustomer(order.customer) || 'Walk-in customer'} · {order.status}</Text></View>
                     <Text style={styles.signalAmount}>{amount(order.total_amount, currency)}</Text>
                     <Ionicons name="chevron-forward" size={16} color={colors.muted} />
@@ -478,11 +480,11 @@ export default function DashboardScreen() {
                 <View style={styles.sectionHeader}>
                   <View><Text style={styles.sectionTitle}>Customer & product highlights</Text><Text style={styles.sectionCaption}>Workspace-wide, last 30 days</Text></View>
                 </View>
-                <View style={styles.listCard}>
+                <View style={[styles.listCard, !isDark && styles.lightCardBorder]}>
                   {products.slice(0, 3).map((product, index) => (
                     <View key={product.product_id}>
                       {index > 0 && <View style={styles.divider} />}
-                      <Pressable accessibilityRole="button" accessibilityLabel={`View ${product.name} in catalog`} onPress={() => router.push('/(tabs)/products')} style={({ pressed }) => [styles.orderRow, pressed && styles.rowPressed]}><View style={styles.orderIcon}><Ionicons name="cube-outline" size={17} color={colors.primaryForeground} /></View><View style={{ flex: 1 }}><Text style={styles.signalTitle}>{product.name}</Text><Text style={styles.signalCaption}>{product.units} units sold</Text></View><Text style={styles.signalAmount}>{amount(product.revenue, currency)}</Text><Ionicons name="chevron-forward" size={16} color={colors.muted} /></Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`View ${product.name} in catalog`} onPress={() => router.push({ pathname: '/(tabs)/products', params: { returnTo: 'home' } })} style={({ pressed }) => [styles.orderRow, pressed && styles.rowPressed]}><View style={[styles.orderIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name="cube-outline" size={17} color={iconTileColors.foreground(colors.primaryForeground)} /></View><View style={{ flex: 1 }}><Text style={styles.signalTitle}>{product.name}</Text><Text style={styles.signalCaption}>{product.units} units sold</Text></View><Text style={styles.signalAmount}>{amount(product.revenue, currency)}</Text><Ionicons name="chevron-forward" size={16} color={colors.muted} /></Pressable>
                     </View>
                   ))}
                   {customers.slice(0, 3).map((customer, index) => (
@@ -502,10 +504,11 @@ export default function DashboardScreen() {
   );
 }
 
-function Metric({ label, value, icon, emphasized = false }: { label: string; value: string; icon: AppIconName; emphasized?: boolean }) {
+function Metric({ label, value, icon, emphasized = false, isDark }: { label: string; value: string; icon: AppIconName; emphasized?: boolean; isDark: boolean }) {
+  const iconTileColors = useIconTileColors();
   return (
-    <View style={[styles.metric, emphasized && styles.metricEmphasized]}>
-      <View style={styles.metricIcon}><Ionicons name={icon} size={16} color={colors.primaryForeground} /></View>
+    <View style={[styles.metric, emphasized && styles.metricEmphasized, !isDark && styles.lightCardBorder]}>
+      <View style={[styles.metricIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}><Ionicons name={icon} size={16} color={iconTileColors.foreground(colors.primaryForeground)} /></View>
       <Text style={styles.metricLabel} numberOfLines={1}>{label}</Text>
       <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
     </View>
@@ -529,8 +532,10 @@ const styles = StyleSheet.create({
   periods: { flexDirection: 'row', padding: 4, borderRadius: 14, backgroundColor: colors.primarySoft, gap: 2 },
   period: { flex: 1, minHeight: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   periodActive: { backgroundColor: colors.card, shadowColor: colors.primary, shadowOpacity: 0.08, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
+  periodActiveLight: { backgroundColor: colors.brandSurfaceSecondary },
   periodText: { color: colors.muted, fontSize: 11, fontWeight: '600' },
   periodTextActive: { color: colors.primaryForeground },
+  periodTextActiveLight: { color: colors.primary },
   hero: { borderRadius: 22, backgroundColor: colors.brandCardSurface, borderWidth: 1, borderColor: colors.brandCardBorder, paddingHorizontal: 19, paddingVertical: 10, shadowColor: colors.brandCardSurface, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 2 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   heroDetails: { flex: 1, minWidth: 0 },
@@ -538,13 +543,15 @@ const styles = StyleSheet.create({
   heroLabel: { color: colors.brandCardSecondary, fontSize: 13, fontWeight: '600' },
   darkHeroText: { color: '#000000' },
   heroAmountRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
-  heroValue: { flexShrink: 1, color: colors.brandCardText, fontSize: 33, fontWeight: '700', letterSpacing: -0.8 },
+  heroValue: { flexShrink: 1, color: colors.brandCardText, fontSize: 31.35, fontWeight: '700', letterSpacing: -0.8 },
+  heroCurrency: { fontSize: 29.7, fontWeight: '700' },
   amountToggle: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   heroIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.brandCardIconSurface, alignItems: 'center', justifyContent: 'center' },
   heroFooter: { marginTop: 8, borderTopWidth: 1, borderTopColor: colors.brandCardDivider, paddingTop: 8, flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   heroFootnote: { color: colors.brandCardSecondary, fontSize: 11, fontWeight: '500' },
   metricRow: { flexDirection: 'row', gap: 8 },
   metric: { flex: 1, minWidth: 0, minHeight: 102, borderRadius: 17, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, padding: 11 },
+  lightCardBorder: { borderColor: 'rgba(0, 0, 0, 0.072)' },
   metricEmphasized: { flex: 1.24 },
   metricIcon: { width: 28, height: 28, borderRadius: 9, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   metricLabel: { fontSize: 10, color: colors.muted, marginTop: 9 },

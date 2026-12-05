@@ -1,14 +1,15 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import * as Notifications from 'expo-notifications';
-import { AppIcon as Ionicons, type AppIconName } from '../src/AppIcon';
+import { AppBackButton, AppIcon as Ionicons, type AppIconName } from '../src/AppIcon';
 import { AppText as Text } from '../src/Typography';
 import { useAuth } from '../src/auth';
 import { friendlyErrorMessage } from '../src/errorHandling';
 import { supabase } from '../src/supabase';
-import { colors } from '../src/theme';
+import { colors, useIconTileColors } from '../src/theme';
+import { LoadingState } from '../src/LoadingState';
 import { getNativeWorkspace } from '../src/workspace';
 import { registerPushNotifications } from '../src/pushNotifications';
 
@@ -44,6 +45,8 @@ function timeLabel(value: string) {
 }
 
 export default function NotificationsScreen() {
+  const iconTileColors = useIconTileColors();
+  const isDark = useColorScheme() === 'dark';
   const { user } = useAuth();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -261,14 +264,7 @@ export default function NotificationsScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          onPress={() => router.back()}
-          style={styles.backButton}
-        >
-          <Ionicons name="chevron-back" size={23} color={colors.text} />
-        </Pressable>
+        <AppBackButton accessibilityLabel="Go back" onPress={() => router.back()} style={styles.backButton} iconSize={23} />
         <View style={styles.heading}>
           <Text style={styles.title}>Notifications</Text>
           <Text style={styles.subtitle}>
@@ -354,31 +350,27 @@ export default function NotificationsScreen() {
               tintColor={colors.primaryForeground}
             />
           }
-          ListEmptyComponent={(
-            <View style={styles.emptyState}>
-              {loading
-                ? <ActivityIndicator size="large" color={colors.primaryForeground} />
-                : (
-                  <>
-                    <View style={styles.emptyIcon}>
-                      <Ionicons name="notifications" size={25} color={colors.primaryForeground} />
-                    </View>
-                    <Text style={styles.emptyTitle}>
-                      {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
-                    </Text>
-                    <Text style={styles.emptyMessage}>
-                      Order, booking, stock, wallet, and account updates will appear here.
-                    </Text>
-                  </>
-                )}
-            </View>
-          )}
+          ListEmptyComponent={loading
+            ? <LoadingState label="Loading notifications" variant="list" itemType="workspace" count={5} />
+            : (
+              <View style={styles.emptyState}>
+                <View style={[styles.emptyIcon, { backgroundColor: iconTileColors.background(colors.primarySoft) }]}>
+                  <Ionicons name="notifications" size={25} color={iconTileColors.foreground(colors.primaryForeground)} />
+                </View>
+                <Text style={styles.emptyTitle}>
+                  {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
+                </Text>
+                <Text style={styles.emptyMessage}>
+                  Order, booking, stock, wallet, and account updates will appear here.
+                </Text>
+              </View>
+            )}
           renderItem={({ item }) => {
             const busy = busyId === item.id;
             return (
-              <View style={[styles.notificationCard, !item.read && styles.notificationUnread]}>
-                <View style={styles.iconWrap}>
-                  <Ionicons name={notificationIcon(item.type)} size={19} color={colors.primaryForeground} />
+              <View style={[styles.notificationCard, !item.read && styles.notificationUnread, !isDark && styles.lightCardBorder]}>
+                <View style={[styles.iconWrap, !isDark && styles.iconWrapTeal, { backgroundColor: iconTileColors.background(colors.card) }]}>
+                  <Ionicons name={notificationIcon(item.type)} size={19} color={iconTileColors.foreground(colors.primaryForeground)} />
                 </View>
                 <View style={styles.notificationContent}>
                   <View style={styles.notificationTitleRow}>
@@ -422,7 +414,7 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
-  backButton: { width: 40, height: 44, alignItems: 'flex-start', justifyContent: 'center' },
+  backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
   heading: { flex: 1, marginLeft: 5 },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 11, marginTop: 2 },
@@ -444,11 +436,13 @@ const styles = StyleSheet.create({
   listContent: { flexGrow: 1, paddingHorizontal: 14, paddingBottom: 24, gap: 9 },
   notificationCard: { minHeight: 90, flexDirection: 'row', alignItems: 'flex-start', padding: 13, borderRadius: 16, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, gap: 10 },
   notificationUnread: { borderColor: colors.primaryBorder, backgroundColor: colors.primarySoft },
+  lightCardBorder: { borderColor: 'rgba(0, 0, 0, 0.072)' },
   iconWrap: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+  iconWrapTeal: { backgroundColor: colors.primarySoft },
   notificationContent: { flex: 1, minWidth: 0, paddingTop: 1 },
   notificationTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   notificationTitle: { flex: 1, color: colors.text, fontSize: 13, fontWeight: '700' },
-  unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
+  unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary, borderWidth: 1, borderColor: colors.primaryBorder },
   notificationBody: { color: colors.secondaryText, fontSize: 12, lineHeight: 17, marginTop: 4 },
   timestamp: { color: colors.muted, fontSize: 10, marginTop: 7 },
   actions: { alignItems: 'center', marginLeft: 1 },

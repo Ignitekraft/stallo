@@ -236,7 +236,10 @@ export function LoadingOverlay({ label = 'Preparing your workspace' }: { label?:
         <Animated.Image
           source={isDark ? require('../assets/stallo-teal-mark.png') : require('../assets/stallo.png')}
           resizeMode="contain"
-          style={[styles.preloaderGlyph, { transform: [{ scale: breath }] }]}
+          style={[
+            isDark ? styles.preloaderGlyphDark : styles.preloaderGlyph,
+            { transform: [{ scale: breath }] },
+          ]}
         />
       </View>
     </View>
@@ -327,6 +330,16 @@ const styles = StyleSheet.create({
   validityRow: { flexDirection: 'row', gap: 8 },
   validityPill: { width: 74, height: 34, borderRadius: 11 },
   overlay: { ...StyleSheet.absoluteFillObject, zIndex: 80 },
-  preloaderPosition: { position: 'absolute', top: '50%', left: 0, right: 0, alignItems: 'center', marginTop: -88.56 },
-  preloaderGlyph: { width: 177.12, height: 177.12 },
+  preloaderPosition: {
+    position: 'absolute',
+    top: '50%',
+    left: 0,
+    right: 0,
+    height: 177.12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -78.56,
+  },
+  preloaderGlyph: { width: 185.98, height: 185.98 },
+  preloaderGlyphDark: { width: 51.92, height: 60.34 },
 });

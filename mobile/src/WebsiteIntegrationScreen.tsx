@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from './AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from './AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from './Typography';
 import { colors } from './theme';
 import { supabase } from './supabase';
@@ -271,6 +271,17 @@ export default function WebsiteIntegrationScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
+      <View style={styles.appBar}>
+        <AppBackButton accessibilityLabel="Back to More" onPress={() => router.replace('/(tabs)/more')} style={styles.appBarBack} />
+        <View style={styles.appBarCopy}>
+          <Text numberOfLines={1} style={styles.appBarTitle}>Website integration</Text>
+          <Text numberOfLines={1} style={styles.appBarSubtitle}>Storefront and synchronization</Text>
+        </View>
+        {canCreate && <Pressable accessibilityRole="button" accessibilityLabel="Add website integration" onPress={openNew} style={styles.addButton}>
+          <Ionicons name="add" size={19} color={colors.onPrimary} />
+          <Text style={styles.addText}>Add</Text>
+        </Pressable>}
+      </View>
       <FlatList
         data={integrations}
         keyExtractor={(integration) => integration.id}
@@ -278,8 +289,6 @@ export default function WebsiteIntegrationScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primary} />}
         ListHeaderComponent={
           <View>
-            <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={20} color={colors.text} /><Text style={styles.backText}>More</Text></Pressable>
-            <View style={styles.titleRow}><View style={styles.flex}><Text style={styles.title}>Website integration</Text><Text style={styles.subtitle}>Connect your storefront and manage product and order synchronization.</Text></View>{canCreate && <Pressable onPress={openNew} style={styles.addButton}><Ionicons name="add" size={19} color={colors.onPrimary} /><Text style={styles.addText}>Add</Text></Pressable>}</View>
             <View style={styles.metrics}>
               <Metric label="Websites" value={metrics.websites} />
               <Metric label="Active" value={metrics.active} />
@@ -362,13 +371,13 @@ function Metric({ label, value }: { label: string; value: number }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
+  appBar: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.card },
+  appBarBack: { width: 40, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primarySoft },
+  appBarCopy: { flex: 1, minWidth: 0 },
+  appBarTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },
+  appBarSubtitle: { color: colors.muted, fontSize: 11, marginTop: 2 },
   content: { padding: 16, paddingBottom: 36, gap: 12 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 15 },
-  backText: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
-  title: { color: colors.text, fontSize: 24, fontWeight: '800' },
-  subtitle: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4, marginBottom: 12 },
   addButton: { backgroundColor: colors.primary, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 4 },
   addText: { color: colors.onPrimary, fontSize: 12, fontWeight: '700' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 8 },
@@ -412,7 +421,7 @@ const styles = StyleSheet.create({
   branchSection: { gap: 7, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 11 },
   branchChoice: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
   checkbox: { width: 20, height: 20, borderRadius: 5, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  checkboxSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  checkboxSelected: { backgroundColor: colors.primary },
   branchText: { color: colors.text, fontSize: 12 },
   note: { color: colors.muted, fontSize: 11, lineHeight: 16, padding: 10, borderRadius: 10, backgroundColor: colors.backgroundSecondary },
   modalActions: { flexDirection: 'row', gap: 8, marginTop: 5 },

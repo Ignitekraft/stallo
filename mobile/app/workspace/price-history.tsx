@@ -2,14 +2,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { AppIcon as Ionicons } from '../../src/AppIcon';
+import { AppBackButton, AppIcon as Ionicons } from '../../src/AppIcon';
 import { AppText as Text, AppTextInput as TextInput } from '../../src/Typography';
 import { LoadingState } from '../../src/LoadingState';
 import { useAuth } from '../../src/auth';
-import { colors } from '../../src/theme';
+import { colors, useIconTileColors } from '../../src/theme';
 import { supabase } from '../../src/supabase';
 import { getNativeWorkspace } from '../../src/workspace';
+import { hasNativePermission } from '../../src/access';
 import { friendlyErrorMessage } from '../../src/errorHandling';
+import { shareCsv } from '../../src/shareCsv';
 
 type Product = { sku: string | null; name: string };
 type PriceChange = {
@@ -30,18 +32,20 @@ function relatedProduct(row: PriceChange): Product | null {
 }
 
 export default function PriceHistoryScreen() {
+  const iconTileColors = useIconTileColors();
   const { user } = useAuth();
-  const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [currency, setCurrency] = useState('₦');
+  const [canView, setCanView] = useState<boolean | null>(null);
   const [rows, setRows] = useState<PriceChange[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!user?.id) {
+      setCanView(false);
+      setRows([]);
       setLoading(false);
       return;
     }
@@ -49,9 +53,15 @@ export default function PriceHistoryScreen() {
     setErrorMessage(null);
     try {
       const workspace = await getNativeWorkspace(user.id);
-      setOrganizationId(workspace.organizationId);
       setCurrency(workspace.currency);
       if (!workspace.organizationId) {
+        setCanView(false);
+        setRows([]);
+        return;
+      }
+      const allowed = await hasNativePermission(user.id, workspace.organizationId, 'price_history', 'view');
+      setCanView(allowed);
+      if (!allowed) {
         setRows([]);
         return;
       }
@@ -93,38 +103,25 @@ export default function PriceHistoryScreen() {
   const decreases = rows.filter((row) => Number(row.new_price) < Number(row.old_price)).length;
   const costUpdates = rows.filter((row) => row.old_cost !== row.new_cost && (row.old_cost !== null || row.new_cost !== null)).length;
   const netChange = rows.reduce((sum, row) => sum + Number(row.new_price) - Number(row.old_price), 0);
-  const formatAmount = (value: number | null) => value === null ? '—' : `${currency}${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  const formatAmount = (value: number | null | undefined) => value == null ? '—' : `${currency}${Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 
-  const resetHistory = async () => {
-    if (!organizationId) return;
-    setBusy(true);
+  const exportRows = async () => {
     try {
-      const { data, error } = await supabase.from('price_history')
-        .delete()
-        .eq('organization_id', organizationId)
-        .select('id');
-      if (error) throw error;
-      if (!data?.length) throw new Error('No price history records were deleted. Refresh and try again.');
-      setRows([]);
-      Alert.alert('History cleared', `${data.length} price-change record${data.length === 1 ? '' : 's'} deleted. Product prices were not changed.`);
+      await shareCsv('stallo-price-history.csv', [
+        ['Date', 'Product', 'SKU', 'Reason', 'Old price', 'New price', 'Old cost', 'New cost', 'Price change'],
+        ...filtered.map((row) => {
+          const product = relatedProduct(row);
+          return [
+            new Date(row.created_at).toISOString(), product?.name ?? 'Deleted product', product?.sku,
+            row.reason, row.old_price, row.new_price, row.old_cost, row.new_cost,
+            Number(row.new_price) - Number(row.old_price),
+          ];
+        }),
+      ], 'Export price history');
     } catch (error) {
-      console.error('Could not clear price history:', error);
-      Alert.alert('Could not clear history', friendlyErrorMessage(error, 'We couldn’t clear price history. Please try again.'));
-    } finally {
-      setBusy(false);
+      console.error('Could not export price history:', error);
+      Alert.alert('Could not export', friendlyErrorMessage(error, 'Price history could not be exported.'));
     }
-  };
-
-  const confirmReset = () => {
-    if (!rows.length) return;
-    Alert.alert(
-      'Delete price history?',
-      `This permanently deletes all ${rows.length} loaded price-change records for this workspace. Current product prices will not change.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete history', style: 'destructive', onPress: () => { void resetHistory(); } },
-      ],
-    );
   };
 
   const renderRow = ({ item }: { item: PriceChange }) => {
@@ -135,7 +132,7 @@ export default function PriceHistoryScreen() {
         <View style={styles.rowHeading}>
           <View style={styles.rowCopy}>
             <Text style={styles.name}>{product?.name ?? 'Deleted product'}</Text>
-            <Text style={styles.meta}>{product?.sku ?? 'SKU unavailable'} · {new Date(item.created_at).toLocaleDateString()}</Text>
+            <Text style={styles.meta}>{product?.sku ?? 'SKU unavailable'} · {new Date(item.created_at).toLocaleString()}</Text>
           </View>
           <Text style={[styles.delta, delta > 0 ? styles.increase : delta < 0 ? styles.decrease : styles.unchanged]}>
             {delta > 0 ? '+' : ''}{formatAmount(delta)}
@@ -143,7 +140,7 @@ export default function PriceHistoryScreen() {
         </View>
         <Text style={styles.reason}>{item.reason || 'No reason provided'}</Text>
         <View style={styles.values}>
-          <Text style={styles.valueLabel}>Price {formatAmount(Number(item.old_price))} → {formatAmount(Number(item.new_price))}</Text>
+          <Text style={styles.valueLabel}>Price {formatAmount(item.old_price)} → {formatAmount(item.new_price)}</Text>
           <Text style={styles.valueLabel}>Cost {formatAmount(item.old_cost)} → {formatAmount(item.new_cost)}</Text>
         </View>
       </View>
@@ -153,22 +150,20 @@ export default function PriceHistoryScreen() {
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/more')} style={styles.back}>
-          <Ionicons name="chevron-back" size={22} color={colors.text} />
-        </Pressable>
+        <AppBackButton accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/more')} style={styles.back} />
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Price history</Text>
           <Text style={styles.subtitle}>Product price and cost changes</Text>
         </View>
         {rows.length > 0 ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear price history" disabled={busy} onPress={confirmReset} style={[styles.deleteButton, busy && styles.disabled]}>
-            <Ionicons name="trash-outline" size={18} color={colors.danger} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Export price history" onPress={() => void exportRows()} style={styles.exportButton}>
+            <Ionicons name="document-outline" size={17} color={colors.onPrimary} />
+            <Text style={styles.exportText}>Export</Text>
           </Pressable>
-        ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh price history" disabled={loading} onPress={() => { setRefreshing(true); void load(); }} style={styles.refresh}>
-            <Ionicons name="refresh" size={19} color={colors.primaryForeground} />
-          </Pressable>
-        )}
+        ) : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh price history" disabled={loading} onPress={() => { setRefreshing(true); void load(); }} style={[styles.refresh, { backgroundColor: iconTileColors.background(colors.primary) }]}>
+            <Ionicons name="refresh" size={19} color={iconTileColors.foreground(colors.onPrimary)} />
+        </Pressable>
       </View>
       {errorMessage ? (
         <View style={styles.errorBanner}>
@@ -176,30 +171,39 @@ export default function PriceHistoryScreen() {
           <Pressable onPress={() => { setRefreshing(true); void load(); }}><Text style={styles.retry}>Try again</Text></Pressable>
         </View>
       ) : null}
-      <View style={styles.searchWrap}>
-        <Ionicons name="search" size={17} color={colors.muted} />
-        <TextInput value={query} onChangeText={setQuery} placeholder="Search product, SKU, or reason" style={styles.search} />
-      </View>
-      <FlatList
-        data={filtered}
-        keyExtractor={(row) => row.id}
-        renderItem={renderRow}
-        contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primaryForeground} />}
-        ListHeaderComponent={
-          <View style={styles.metrics}>
-            <Metric label="Changes" value={String(rows.length)} />
-            <Metric label="Price increases" value={String(increases)} />
-            <Metric label="Price decreases" value={String(decreases)} />
-            <Metric label="Net price change" value={formatAmount(netChange)} />
-            <Text style={styles.costUpdates}>{costUpdates} cost updates · {filtered.length} shown</Text>
+      {canView === false ? (
+        <View style={styles.centerMessage}>
+          <Text style={styles.emptyTitle}>{errorMessage ? 'Could not verify access' : 'Access not available'}</Text>
+          <Text style={styles.empty}>{errorMessage ?? 'You don’t have permission to view price history for this workspace.'}</Text>
+        </View>
+      ) : (
+        <>
+          <View style={styles.searchWrap}>
+            <Ionicons name="search" size={17} color={colors.muted} />
+            <TextInput value={query} onChangeText={setQuery} placeholder="Search product, SKU, or reason" style={styles.search} />
           </View>
-        }
-        ListEmptyComponent={
-          loading ? <LoadingState label="Loading price history" variant="list" itemType="workspace" count={5} /> :
-            <Text style={styles.empty}>{errorMessage ? 'Price history could not be loaded.' : rows.length ? 'No changes match this search.' : 'Product price and cost changes will appear here.'}</Text>
-        }
-      />
+          <FlatList
+            data={filtered}
+            keyExtractor={(row) => row.id}
+            renderItem={renderRow}
+            contentContainerStyle={styles.list}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(); }} tintColor={colors.primaryForeground} />}
+            ListHeaderComponent={
+              <View style={styles.metrics}>
+                <Metric label="Changes" value={String(rows.length)} />
+                <Metric label="Price increases" value={String(increases)} />
+                <Metric label="Price decreases" value={String(decreases)} />
+                <Metric label="Net price change" value={formatAmount(netChange)} />
+                <Text style={styles.costUpdates}>{costUpdates} cost updates · {filtered.length} shown</Text>
+              </View>
+            }
+            ListEmptyComponent={
+              loading ? <LoadingState label="Loading price history" variant="list" itemType="workspace" count={5} /> :
+                <Text style={styles.empty}>{errorMessage ? 'Price history could not be loaded.' : rows.length ? 'No changes match this search.' : 'Product price and cost changes will appear here.'}</Text>
+            }
+          />
+        </>
+      )}
     </SafeAreaView>
   );
 }
@@ -215,14 +219,14 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card },
-  back: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backgroundSecondary },
-  headerCopy: { flex: 1, marginLeft: 12 },
+  header: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.card },
+  back: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
+  headerCopy: { flex: 1 },
   title: { color: colors.text, fontSize: 20, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 11, marginTop: 3 },
   refresh: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
-  deleteButton: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerSoft },
-  disabled: { opacity: 0.45 },
+  exportButton: { height: 38, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.primary },
+  exportText: { color: colors.onPrimary, fontSize: 12, fontWeight: '600' },
   errorBanner: { marginHorizontal: 14, marginTop: 12, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.dangerSoft },
   errorText: { color: colors.text, fontSize: 13, lineHeight: 19 },
   retry: { marginTop: 8, color: colors.primaryForeground, fontSize: 13, fontWeight: '700' },
@@ -247,4 +251,6 @@ const styles = StyleSheet.create({
   values: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 6 },
   valueLabel: { flex: 1, color: colors.muted, fontSize: 10 },
   empty: { paddingVertical: 28, color: colors.muted, fontSize: 13, textAlign: 'center' },
+  centerMessage: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 30 },
+  emptyTitle: { color: colors.text, fontSize: 16, fontWeight: '700', textAlign: 'center' },
 });
